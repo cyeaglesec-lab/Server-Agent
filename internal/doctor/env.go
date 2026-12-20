@@ -210,3 +210,6 @@ func (e *Env) ServiceActive(unit string, comms ...string) bool {
 	}
 	return false
 }
+
+// UnixGet does a GET over a unix socket (the Docker API), 10 s timeout.
+func UnixGet(sock, path string) ([]byte, error) { return dockerGet(sock, path) }

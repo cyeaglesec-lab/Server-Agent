@@ -1,0 +1,199 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dark.cyeagle.io/schemas/host-batch-v1.json",
+  "title": "Dark Eagle host agent ingest batch (v1)",
+  "description": "Body of POST /v1/events as sent by `darkeagle agent`. Same envelope and transport as docs/ingest-protocol.md of the Node SDK (Bearer key, gzip, idempotent event ids, `dropped`), with Linux host event types. Every object is closed on the agent side: the agent never emits other fields. A server SHOULD still ignore unknown fields to stay forward compatible. Nothing here carries file contents, command arguments, passwords, or the text of log lines.",
+  "type": "object",
+  "required": ["sdk", "sentAt", "dropped", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "sdk": {
+      "type": "object",
+      "required": ["name", "version", "language", "runtime"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "maxLength": 64, "examples": ["darkeagle-agent"] },
+        "version": { "type": "string", "maxLength": 32 },
+        "language": { "type": "string", "enum": ["go"], "description": "NEW value: the Node SDK schema only allows node and python." },
+        "runtime": { "type": "string", "maxLength": 64, "examples": ["linux/arm64 go1.27.5"] }
+      }
+    },
+    "service": { "type": "string", "maxLength": 128, "description": "DARKEAGLE_SERVICE, or the host name when unset, so hosts can be told apart without a new field." },
+    "environment": { "type": "string", "maxLength": 128, "description": "DARKEAGLE_ENVIRONMENT if set; omitted otherwise." },
+    "host": {
+      "type": "object",
+      "description": "NEW top-level object. Which machine the events come from.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "maxLength": 253, "description": "Host name as the kernel reports it." },
+        "os": { "type": "string", "maxLength": 128, "description": "PRETTY_NAME from /etc/os-release, if readable." }
+      }
+    },
+    "sentAt": { "type": "string", "format": "date-time", "description": "Time this attempt was sent. Refreshed on each retry." },
+    "dropped": { "type": "integer", "minimum": 0, "description": "Events the agent lost since the previous batch (full queue, rejected or exhausted batches). Not part of `events`." },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/definitions/sshAuth" },
+          { "$ref": "#/definitions/sudo" },
+          { "$ref": "#/definitions/accountChange" },
+          { "$ref": "#/definitions/portListen" },
+          { "$ref": "#/definitions/persistenceChange" },
+          { "$ref": "#/definitions/containerStart" },
+          { "$ref": "#/definitions/doctorResult" },
+          { "$ref": "#/definitions/sdkTest" }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "id": { "type": "string", "minLength": 8, "maxLength": 64, "description": "Idempotency id (UUID v4), created once per event and reused on every retry. Servers dedupe on (organization, id)." },
+    "ts": { "type": "string", "format": "date-time", "description": "When the event happened (UTC, ms precision). For log-based events it is the log's own time." },
+    "ip": { "type": "string", "maxLength": 45, "description": "IPv4 or IPv6 text form." },
+    "account": { "type": "string", "pattern": "^[A-Za-z0-9_.@$?-]{1,64}$", "description": "A local account name, or the constant \"invalid\" for names that are not local accounts (those names are never sent: attackers type passwords and e-mail addresses there)." },
+    "initial": { "type": "boolean", "description": "true = reported when the agent started, to describe what already existed; do not alert on it. false = newly appeared while the agent was watching." },
+    "sshAuth": {
+      "type": "object",
+      "required": ["id", "type", "ts", "outcome", "method", "user", "userExists"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.ssh_auth" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "outcome": { "type": "string", "enum": ["accepted", "failed"] },
+        "method": { "type": "string", "enum": ["password", "publickey", "keyboard-interactive", "hostbased", "gssapi", "none", "other"] },
+        "user": { "$ref": "#/definitions/account" },
+        "userExists": { "type": "boolean", "description": "false when sshd said \"invalid user\"; then `user` is \"invalid\"." },
+        "ip": { "$ref": "#/definitions/ip" }
+      }
+    },
+    "sudo": {
+      "type": "object",
+      "required": ["id", "type", "ts", "outcome", "user"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.sudo" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "outcome": { "type": "string", "enum": ["success", "failure"], "description": "failure = wrong password attempts, not in sudoers, or command not allowed." },
+        "user": { "$ref": "#/definitions/account", "description": "Who ran sudo." },
+        "targetUser": { "$ref": "#/definitions/account", "description": "Who they ran it as, usually root." },
+        "command": { "type": "string", "pattern": "^[A-Za-z0-9_.+-]{1,64}$", "description": "Program name only (basename). Never arguments or paths." }
+      }
+    },
+    "accountChange": {
+      "type": "object",
+      "description": "Seen by polling file metadata (size, modification time) of /etc/passwd, /etc/group and /etc/shadow. File contents are never read, so no account names are available. added/removed come from the size growing or shrinking.",
+      "required": ["id", "type", "ts", "file", "change"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.account_change" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "file": { "type": "string", "enum": ["passwd", "group", "shadow"] },
+        "change": { "type": "string", "enum": ["added", "removed", "modified"], "description": "modified = changed with the same size (for example a shell, a password or a user id)." }
+      }
+    },
+    "portListen": {
+      "type": "object",
+      "required": ["id", "type", "ts", "port", "proto", "scope", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.port_listen" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "proto": { "type": "string", "enum": ["tcp", "tcp6"] },
+        "addr": { "$ref": "#/definitions/ip", "description": "The address it listens on (the host's own address)." },
+        "scope": { "type": "string", "enum": ["all", "loopback", "private", "public"], "description": "all = 0.0.0.0 or ::" },
+        "process": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_.:+@-]{1,64}$", "description": "Program name (comm) when the agent may read it; omitted otherwise. An existing port whose program changed is reported again." },
+        "initial": { "$ref": "#/definitions/initial" }
+      }
+    },
+    "persistenceChange": {
+      "type": "object",
+      "description": "Seen by polling file metadata of cron files and systemd service/timer units. File contents are never read.",
+      "required": ["id", "type", "ts", "kind", "change", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.persistence_change" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "kind": { "type": "string", "enum": ["cron", "systemd_service", "systemd_timer"] },
+        "change": { "type": "string", "enum": ["added", "modified", "removed"] },
+        "name": { "type": "string", "maxLength": 128, "description": "File name only, no directory." }
+      }
+    },
+    "containerStart": {
+      "type": "object",
+      "description": "Only produced when the agent user can use the Docker socket (an explicit, root-equivalent choice by the operator; the installer never does it).",
+      "required": ["id", "type", "ts", "name", "privileged", "hostNetwork", "hostPid", "mountsDockerSock", "initial"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.container_start" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "name": { "type": "string", "maxLength": 128 },
+        "image": { "type": "string", "maxLength": 200, "description": "Image reference as configured, for example postgres:16. Never environment variables or commands." },
+        "privileged": { "type": "boolean" },
+        "hostNetwork": { "type": "boolean" },
+        "hostPid": { "type": "boolean" },
+        "mountsDockerSock": { "type": "boolean" },
+        "publicPorts": { "type": "array", "maxItems": 32, "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "description": "Host ports published on all interfaces." },
+        "initial": { "$ref": "#/definitions/initial" }
+      }
+    },
+    "doctorResult": {
+      "type": "object",
+      "description": "Result of `darkeagle doctor` run by the agent (default every 6 h). Finding ids and severities only. The agent is not root, so checks that need root are skipped (`skipped`).",
+      "required": ["id", "type", "ts", "score", "ranAsRoot", "counts", "findings", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.doctor_result" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "ranAsRoot": { "type": "boolean" },
+        "skipped": { "type": "integer", "minimum": 0, "description": "How many things could not be checked (usually: need root)." },
+        "counts": {
+          "type": "object",
+          "required": ["critical", "high", "medium", "low"],
+          "additionalProperties": false,
+          "properties": {
+            "critical": { "type": "integer", "minimum": 0 },
+            "high": { "type": "integer", "minimum": 0 },
+            "medium": { "type": "integer", "minimum": 0 },
+            "low": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": ["id", "severity"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9]+\\.[a-z0-9-]+$" },
+              "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] }
+            }
+          }
+        }
+      }
+    },
+    "sdkTest": {
+      "type": "object",
+      "required": ["id", "type", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "sdk.test" },
+        "ts": { "$ref": "#/definitions/ts" }
+      }
+    }
+  }
+}

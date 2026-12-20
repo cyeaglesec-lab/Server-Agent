@@ -231,3 +231,40 @@ func processNames(e *Env, ls []listener) (map[string]string, int) {
 	}
 	return names, unknown
 }
+
+// Listening is a TCP socket in LISTEN state, for the agent's port collector.
+type Listening struct {
+	Addr  net.IP
+	Port  int
+	V6    bool
+	Inode string
+	Proc  string // "" when the program is not readable
+}
+
+// ListeningSockets lists listeners; names are filled in only for the inodes in wantNames (nil = all).
+func ListeningSockets(e *Env, wantNames func(inode string) bool) []Listening {
+	var all []listener
+	var out []Listening
+	for i, txt := range []string{e.Text("/proc/net/tcp"), e.Text("/proc/net/tcp6")} {
+		for _, l := range parseProcNet(txt, i == 1) {
+			all = append(all, l)
+			out = append(out, Listening{Addr: l.Addr, Port: l.Port, V6: i == 1, Inode: l.Inode})
+		}
+	}
+	var need []listener
+	for _, l := range all {
+		if wantNames == nil || wantNames(l.Inode) {
+			need = append(need, l)
+		}
+	}
+	if len(need) > 0 {
+		names, _ := processNames(e, need)
+		for i := range out {
+			out[i].Proc = names[out[i].Inode]
+		}
+	}
+	return out
+}
+
+// PublicBind is true for wildcard addresses and addresses that are not loopback or private.
+func PublicBind(ip net.IP) bool { return publicBind(ip) }
