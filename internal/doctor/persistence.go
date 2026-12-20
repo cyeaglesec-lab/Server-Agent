@@ -60,7 +60,7 @@ func checkPersistence(e *Env) Result {
 	if len(fromTmp) > 0 {
 		r.add(Finding{ID: "persistence.runs-from-tmp", Check: "persistence", Severity: High,
 			Title:    "A scheduled job or service starts a program from a temporary folder",
-			What:     fmt.Sprintf("%d cron job(s) or systemd unit(s) run something from /tmp, /var/tmp or /dev/shm.", len(fromTmp)),
+			What:     fmt.Sprintf("Cron jobs or systemd units run something from /tmp, /var/tmp or /dev/shm (%d found).", len(fromTmp)),
 			Why:      "Temporary folders are writable by everyone and cleared on reboot. Real software does not run from there; malware that wants to survive a restart does.",
 			Fix:      []string{"# look at the entries named below and decide if you know them", "sudo systemctl disable --now <unit>   # for a unit", "sudo rm /etc/cron.d/<file>   # for a cron file, after you saved a copy for review"},
 			Evidence: evidenceList(fromTmp, 10), Count: len(fromTmp)})
@@ -68,7 +68,7 @@ func checkPersistence(e *Env) Result {
 	if len(recent) > 0 {
 		r.add(Finding{ID: "persistence.recent-change", Check: "persistence", Severity: Low,
 			Title:    "Scheduled jobs or services changed in the last week",
-			What:     fmt.Sprintf("%d cron file(s) or systemd unit(s) were modified within %d days.", len(recent), recentDays),
+			What:     fmt.Sprintf("Cron files or systemd units were modified within the last %d days (%d found).", recentDays, len(recent)),
 			Why:      "A new job is how attackers come back after you clean up. Most of these will be your own changes; this is a prompt to confirm that.",
 			Fix:      []string{"ls -l --time-style=long-iso /etc/cron.d /etc/systemd/system", "# anything you do not recognise: disable it and find out who added it"},
 			Evidence: evidenceList(recent, 10), Count: len(recent)})
@@ -109,7 +109,7 @@ func checkPersistence(e *Env) Result {
 		all := append(append([]string{}, tmpProcs...), deletedBad...)
 		r.add(Finding{ID: "persistence.suspicious-process", Check: "persistence", Severity: High,
 			Title:    "A running program lives in a temporary folder or has deleted itself",
-			What:     fmt.Sprintf("%d process(es) run from /tmp-like folders or from a file that no longer exists.", len(all)),
+			What:     fmt.Sprintf("Some programs run from /tmp-like folders or from a file that no longer exists (%d found).", len(all)),
 			Why:      "Attack tools often start from /tmp and then delete their own file to hide. Ordinary services never do this.",
 			Fix:      []string{"ls -l /proc/<pid>/exe   # see where it runs from (use the pid shown)", "sudo ss -tnp | grep <pid>   # what is it talking to?", "# if you do not know it: sudo kill -STOP <pid>, keep a copy with: sudo cp /proc/<pid>/exe /root/suspect.bin, then kill it"},
 			Evidence: evidenceList(all, 10), Count: len(all)})
@@ -117,13 +117,13 @@ func checkPersistence(e *Env) Result {
 	if len(deletedUpgrade) > 0 {
 		r.add(Finding{ID: "persistence.needs-restart", Check: "persistence", Severity: Low,
 			Title:    "Services are still running old, replaced program files",
-			What:     fmt.Sprintf("%d process(es) run a system program that an update has since replaced.", len(deletedUpgrade)),
+			What:     fmt.Sprintf("Some programs run a system file that an update has since replaced (%d found).", len(deletedUpgrade)),
 			Why:      "They keep the old code (and its bugs) in memory until restarted. This is normal right after updates, but it should not linger.",
 			Fix:      []string{"sudo needrestart -r a   # Debian / Ubuntu, if installed", "sudo dnf needs-restarting   # RHEL family", "# or restart the services named below"},
 			Evidence: evidenceList(deletedUpgrade, 10), Count: len(deletedUpgrade)})
 	}
 	if unreadable > 0 && !e.IsRoot() {
-		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("what %d other users' processes run from", unreadable), "needs root"})
+		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("where other users' programs run from (%d not visible)", unreadable), "needs root"})
 	}
 	return r
 }

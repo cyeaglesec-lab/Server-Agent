@@ -22,7 +22,7 @@ func checkSSH(e *Env) Result {
 	restart := "sudo systemctl reload sshd 2>/dev/null || sudo systemctl reload ssh"
 	test := "sudo sshd -t   # checks the file before you reload"
 	drop := func(line string) string {
-		return "echo '" + line + "' | sudo tee /etc/ssh/sshd_config.d/00-darkeagle.conf >/dev/null"
+		return "echo '" + line + "' | sudo tee -a /etc/ssh/sshd_config.d/00-darkeagle.conf >/dev/null"
 	}
 	if get("permitrootlogin", "prohibit-password") == "yes" {
 		r.add(Finding{ID: "ssh.root-login", Check: "ssh", Severity: High,

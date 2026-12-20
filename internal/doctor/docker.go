@@ -39,7 +39,7 @@ func checkDocker(e *Env) Result {
 	if members := groupMembers(e, "docker"); len(members) > 0 {
 		r.add(Finding{ID: "docker.group-members", Check: "docker", Severity: Medium,
 			Title:    "Some users can control Docker, which means they are root",
-			What:     fmt.Sprintf("%d user(s) are in the docker group: %s.", len(members), strings.Join(members, ", ")),
+			What:     "These users are in the docker group: " + strings.Join(members, ", ") + ".",
 			Why:      "Being in the docker group is the same as having root on the host, without sudo's password prompt or log.",
 			Fix:      []string{"sudo gpasswd -d <user> docker   # for each user who does not really need it"},
 			Evidence: members, Count: len(members)})
@@ -93,27 +93,27 @@ func checkDocker(e *Env) Result {
 	}
 	add := func(id string, sev Severity, title, what, why string, fix []string, items []string) {
 		if len(items) > 0 {
-			r.add(Finding{ID: id, Check: "docker", Severity: sev, Title: title, What: fmt.Sprintf(what, len(items)), Why: why, Fix: fix, Evidence: evidenceList(items, 10), Count: len(items)})
+			r.add(Finding{ID: id, Check: "docker", Severity: sev, Title: title, What: what, Why: why, Fix: fix, Evidence: evidenceList(items, 10), Count: len(items)})
 		}
 	}
 	add("docker.privileged", High, "A container runs with full host powers",
-		"%d container(s) run with --privileged.",
+		"Some containers run with --privileged (listed below).",
 		"A privileged container can reach every device and escape to the host in one command. If the app inside is hacked, so is the server.",
 		[]string{"# remove `privileged: true` / --privileged, add only the one capability it needs, e.g. --cap-add=NET_ADMIN", "docker compose up -d   # recreate the container"}, priv)
 	add("docker.host-namespace", High, "A container shares the host's network or process list",
-		"%d container(s) use the host network or host PID namespace.",
+		"Some containers use the host network or the host process list (listed below).",
 		"It skips the isolation containers give you: it can see (or bind to) everything on the host's network and processes.",
 		[]string{"# remove `network_mode: host` / `pid: host` and publish only the ports you need with -p 127.0.0.1:PORT:PORT"}, hostNS)
 	add("docker.socket-mounted", High, "A container can control Docker itself",
-		"%d container(s) have /var/run/docker.sock mounted inside.",
+		"Some containers have /var/run/docker.sock mounted inside (listed below).",
 		"A program that can talk to the Docker socket can start a privileged container, which is root on the host.",
 		[]string{"# remove the docker.sock volume, or put a socket proxy with read-only permissions in front of it"}, mounts)
 	add("docker.public-db-port", High, "A database container is published to the internet",
-		"%d container port(s) for databases or caches are open on all interfaces.",
+		"Some containers publish a database or cache port on all interfaces (listed below).",
 		"Docker adds its own firewall rules that bypass ufw, so these ports are open even when ufw says they are closed.",
 		[]string{"# publish on localhost only, e.g. ports: [\"127.0.0.1:5432:5432\"] or docker run -p 127.0.0.1:5432:5432", "# or drop the published port and let apps reach it over a private Docker network"}, dbs)
 	add("docker.unpinned-image", Low, "Containers use images that can change under you",
-		"%d container(s) run an image with no tag or with :latest.",
+		"Some containers run an image with no version tag, or with :latest (listed below).",
 		"The same name can give a different (or compromised) image the next time it is pulled, and you cannot tell what is running.",
 		[]string{"# use a version tag, or better a digest: image: postgres:16.4@sha256:<digest>"}, unpinned)
 	return r

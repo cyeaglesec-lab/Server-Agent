@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dark.cyeagle.io/schemas/doctor-output-v1.json",
+  "title": "darkeagle doctor --json output (v1)",
+  "description": "Printed by `darkeagle doctor --json`. Stable within schemaVersion 1: new optional fields may appear, existing fields keep their meaning. Findings carry names and counts only, never file contents or secrets.",
+  "type": "object",
+  "required": ["schemaVersion", "tool", "host", "startedAt", "durationMs", "score", "counts", "findings", "checks"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": { "name": { "const": "darkeagle" }, "version": { "type": "string", "maxLength": 32 } }
+    },
+    "host": {
+      "type": "object",
+      "required": ["hostname", "os", "kernel", "arch", "ranAsRoot"],
+      "additionalProperties": false,
+      "properties": {
+        "hostname": { "type": "string", "maxLength": 253 },
+        "os": { "type": "string", "maxLength": 128, "description": "PRETTY_NAME from /etc/os-release, may be empty." },
+        "kernel": { "type": "string", "maxLength": 128 },
+        "arch": { "type": "string", "maxLength": 16 },
+        "ranAsRoot": { "type": "boolean", "description": "False means checks that need root were skipped; see checks[].skipped." }
+      }
+    },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "score": {
+      "type": "object",
+      "required": ["value", "verdict"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "integer", "minimum": 0, "maximum": 100,
+          "description": "100 minus capped penalties: critical 30 each (cap 60), high 10 each (cap 30), medium 3 each (cap 15), low 1 each (cap 5); never below 0."
+        },
+        "verdict": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["critical", "high", "medium", "low"],
+      "additionalProperties": false,
+      "properties": {
+        "critical": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Sorted by severity, worst first.",
+      "items": { "$ref": "#/definitions/finding" }
+    },
+    "checks": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/check" }
+    }
+  },
+  "definitions": {
+    "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+    "finding": {
+      "type": "object",
+      "required": ["id", "check", "severity", "title", "what", "why", "fix"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+\\.[a-z0-9-]+$", "description": "Stable id, `<check>.<name>`; one id can appear at most once per run." },
+        "check": { "type": "string", "pattern": "^[a-z]+$" },
+        "severity": { "$ref": "#/definitions/severity" },
+        "title": { "type": "string", "maxLength": 200 },
+        "what": { "type": "string", "maxLength": 1000, "description": "What is wrong, in plain words." },
+        "why": { "type": "string", "maxLength": 1000, "description": "Why it matters." },
+        "fix": { "type": "array", "minItems": 1, "items": { "type": "string", "maxLength": 500 }, "description": "Exact commands; lines starting with # are comments." },
+        "evidence": { "type": "array", "maxItems": 11, "items": { "type": "string", "maxLength": 300 }, "description": "Names and counts only (user names, program names, ports, folder areas). Never file contents." },
+        "count": { "type": "integer", "minimum": 1, "description": "How many things matched when evidence is a shortened list." }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "title", "status", "durationMs", "findings"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "enum": ["ssh", "network", "firewall", "updates", "accounts", "files", "persistence", "docker", "logging", "kernel"] },
+        "title": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "findings", "partial", "not_applicable", "error"],
+          "description": "partial = it ran but skipped something (usually needs root); not_applicable = nothing to look at on this host; error = the check crashed and was left out."
+        },
+        "reason": { "type": "string", "maxLength": 300, "description": "Why a check is not_applicable or failed." },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["item", "reason"],
+            "additionalProperties": false,
+            "properties": { "item": { "type": "string", "maxLength": 200 }, "reason": { "type": "string", "maxLength": 100, "description": "`needs root` or a short other reason." } }
+          }
+        },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "findings": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

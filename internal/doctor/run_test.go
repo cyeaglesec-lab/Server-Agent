@@ -3,6 +3,9 @@ package doctor
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,6 +70,54 @@ func TestEveryFindingIsComplete(t *testing.T) {
 	for _, f := range rep.Findings {
 		if f.ID == "" || f.Title == "" || f.What == "" || f.Why == "" || len(f.Fix) == 0 || f.Severity == 0 || !strings.HasPrefix(f.ID, f.Check+".") {
 			t.Errorf("incomplete finding: %+v", f)
+		}
+	}
+}
+
+func TestJSONMatchesSchema(t *testing.T) {
+	sch, err := jsonschema.NewCompiler().Compile("../../docs/doctor-output.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, 0, fakeCmds{"sshd -T": "permitrootlogin yes\npasswordauthentication yes\n"},
+		F{P: "/etc/ssh/sshd_config"}, F{P: "/etc/passwd", C: passwdBase + "toor:x:0:0::/:/bin/sh\n"}, F{P: "/etc/os-release", C: "PRETTY_NAME=x\nID=debian\n"})
+	rep, _ := Run(e, nil, "0.1.0")
+	b, _ := json.Marshal(rep)
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(v); err != nil {
+		t.Fatalf("output does not match docs/doctor-output.schema.json: %v", err)
+	}
+	v.(map[string]any)["extra"] = 1
+	if sch.Validate(v) == nil {
+		t.Fatal("schema should be closed")
+	}
+}
+
+// DOCTOR_JSON_DIR=dist/out go test ./internal/doctor -run RealOutput validates reports saved from real hosts.
+func TestRealOutput(t *testing.T) {
+	dir := os.Getenv("DOCTOR_JSON_DIR")
+	if dir == "" {
+		t.Skip("DOCTOR_JSON_DIR not set")
+	}
+	sch, err := jsonschema.NewCompiler().Compile("../../docs/doctor-output.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) == 0 {
+		t.Fatal("no files")
+	}
+	for _, f := range files {
+		raw, _ := os.ReadFile(f)
+		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if err := sch.Validate(inst); err != nil {
+			t.Errorf("%s: %v", f, err)
 		}
 	}
 }

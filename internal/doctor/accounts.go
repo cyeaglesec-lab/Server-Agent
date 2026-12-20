@@ -67,7 +67,7 @@ func checkAccounts(e *Env) Result {
 		if len(empty) > 0 {
 			r.add(Finding{ID: "accounts.empty-password", Check: "accounts", Severity: Critical,
 				Title:    "Some accounts have no password at all",
-				What:     fmt.Sprintf("%d account(s) have an empty password field: %s.", len(empty), strings.Join(empty, ", ")),
+				What:     "These accounts have an empty password field: " + strings.Join(empty, ", ") + ".",
 				Why:      "Anyone on the machine (and anyone over SSH or a login prompt that allows it) can become these users without a password.",
 				Fix:      []string{"sudo passwd -l " + empty[0] + "   # lock it; repeat for each name, or set a real password with: sudo passwd <name>"},
 				Evidence: evidenceList(empty, 10), Count: len(empty)})
@@ -82,7 +82,7 @@ func checkAccounts(e *Env) Result {
 	f, unreadable := authorizedKeysFindings(e, users)
 	r.Findings = append(r.Findings, f...)
 	if unreadable > 0 && !e.IsRoot() {
-		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("SSH key files of %d other accounts", unreadable), "needs root"})
+		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("SSH key files of other accounts (%d)", unreadable), "needs root"})
 	}
 	return r
 }
@@ -178,7 +178,7 @@ func unusedAccounts(e *Env, users []passwdEntry) []Finding {
 	}
 	return []Finding{{ID: "accounts.unused-login", Check: "accounts", Severity: Low,
 		Title:    "Accounts that can log in but look unused",
-		What:     fmt.Sprintf("%d account(s) have a login shell and have not logged in for 90 days (or never): %s.", len(names), strings.Join(evidenceList(names, 10), ", ")),
+		What:     "These accounts have a login shell and have not logged in for 90 days, or never: " + strings.Join(evidenceList(names, 10), ", ") + ".",
 		Why:      "Forgotten accounts keep old passwords and keys alive. Nobody notices when they are used by someone else.",
 		Fix:      []string{"sudo usermod -s /usr/sbin/nologin " + names[0] + "   # or: sudo passwd -l " + names[0] + "; remove with: sudo userdel -r " + names[0]},
 		Evidence: evidenceList(names, 10), Count: len(names)}}

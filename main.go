@@ -4,11 +4,16 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime"
 )
 
 var version = "0.1.0"
 
 func main() {
+	if runtime.GOOS != "linux" {
+		fmt.Fprintln(os.Stderr, "darkeagle is for Linux servers only (it works inside WSL, not on Windows or macOS itself).")
+		os.Exit(2)
+	}
 	if len(os.Args) < 2 {
 		usage(os.Stderr)
 		os.Exit(2)

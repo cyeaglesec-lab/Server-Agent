@@ -44,7 +44,7 @@ func checkFiles(e *Env) Result {
 	if len(etc) > 0 {
 		r.add(Finding{ID: "files.world-writable-etc", Check: "files", Severity: High,
 			Title:    "Anyone on the machine can change system configuration",
-			What:     fmt.Sprintf("%d item(s) under /etc can be written by every user.", len(etc)),
+			What:     fmt.Sprintf("Some files or folders under /etc can be written by every user (%d found).", len(etc)),
 			Why:      "Any local user (or a hacked web app) can edit these and turn that into root access, for example by changing who may log in.",
 			Fix:      []string{"sudo chmod o-w " + etc[0] + "   # repeat for each path listed, then find out how it got that way"},
 			Evidence: evidenceList(etc, 10), Count: len(etc)})
@@ -67,7 +67,7 @@ func checkFiles(e *Env) Result {
 	if len(web) > 0 {
 		r.add(Finding{ID: "files.world-writable-web", Check: "files", Severity: Medium,
 			Title:    "Website files can be changed by anyone on the machine",
-			What:     fmt.Sprintf("%d file(s) or folder(s) in the web folders are writable by every user.", len(web)),
+			What:     fmt.Sprintf("Some files or folders in the web folders are writable by every user (%d found).", len(web)),
 			Why:      "If any program on this server is hacked, the attacker can drop a web shell or change your pages. 777 is never the fix for a permissions error.",
 			Fix:      []string{"sudo find /var/www -perm -o+w -not -type l -exec chmod o-w {} +", "# give the web server's user write access to only the folders it needs (uploads/cache)"},
 			Evidence: evidenceList(web, 10), Count: len(web)})
@@ -101,7 +101,7 @@ func checkFiles(e *Env) Result {
 	if len(risky) > 0 {
 		r.add(Finding{ID: "files.suid-risky-place", Check: "files", Severity: High,
 			Title:    "A program with root powers sits in a user or temporary folder",
-			What:     fmt.Sprintf("%d setuid file(s) were found in places like /tmp, /home or /var/www: %s.", len(risky), strings.Join(evidenceList(risky, 5), ", ")),
+			What:     fmt.Sprintf("Setuid files were found in places like /tmp, /home or /var/www (%d found): %s.", len(risky), strings.Join(evidenceList(risky, 5), ", ")),
 			Why:      "A setuid file runs as its owner (often root) whoever starts it. In a writable folder this is a classic way to keep root access after a break-in.",
 			Fix:      []string{"# find them: sudo find /tmp /var/tmp /dev/shm /home /var/www /srv -perm -4000 -type f", "sudo chmod u-s <file>   # then investigate how it got there"},
 			Evidence: evidenceList(risky, 10), Count: len(risky)})
@@ -109,7 +109,7 @@ func checkFiles(e *Env) Result {
 	if len(odd) > 0 {
 		r.add(Finding{ID: "files.suid-unusual", Check: "files", Severity: Medium,
 			Title:    "Unusual programs run with root powers",
-			What:     fmt.Sprintf("%d setuid program(s) are not on the list of common ones: %s.", len(odd), strings.Join(evidenceList(odd, 5), ", ")),
+			What:     fmt.Sprintf("Some setuid programs are not on the list of common ones (%d found): %s.", len(odd), strings.Join(evidenceList(odd, 5), ", ")),
 			Why:      "Each setuid program is a possible way for a normal user to become root. The usual ones are well tested; unusual ones are worth a look.",
 			Fix:      []string{"# which package owns it? dpkg -S <path>   or   rpm -qf <path>", "sudo chmod u-s <path>   # if nothing needs it"},
 			Evidence: evidenceList(odd, 10), Count: len(odd)})
@@ -146,13 +146,13 @@ func checkFiles(e *Env) Result {
 		}
 		r.add(Finding{ID: "files.secrets-readable", Check: "files", Severity: High,
 			Title:    "Passwords and private keys can be read by other users",
-			What:     fmt.Sprintf("%d file(s) that usually hold secrets (.env files, private keys) are readable by every user on the machine.", total),
+			What:     fmt.Sprintf("Files that usually hold secrets (.env files, private keys) are readable by every user on the machine (%d found).", total),
 			Why:      "A .env file holds database passwords and API keys; a private key is a login. Any other account or a hacked app can copy them. (File contents were not opened; only names and permissions.)",
 			Fix:      []string{"sudo find /home /opt /srv /var/www \\( -name '.env' -o -name '.env.*' -o -name 'id_*' \\) -type f -not -name '*.pub' -not -name '*.example' -exec chmod o-rwx {} +", "# then change any secret that may already have leaked"},
 			Evidence: evidenceList(ev, 10), Count: total})
 	}
 	if denied > 0 && !e.IsRoot() {
-		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("%d folders you cannot read (other users' files)", denied), "needs root"})
+		r.Skipped = append(r.Skipped, Skip{fmt.Sprintf("folders of other users (%d could not be opened)", denied), "needs root"})
 	}
 	return r
 }
