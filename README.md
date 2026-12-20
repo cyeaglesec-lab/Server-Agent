@@ -80,6 +80,9 @@ A small background service that sends what happens on this host to Dark Eagle, s
 a new open port or a new account show up as an incident instead of staying in a log nobody reads.
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/cyeaglesec-lab/Server-Agent/main/scripts/install.sh | sudo sh -s -- --key de_...
+
+# or, with the binary already on the server:
 sudo darkeagle agent install --key de_...     # key from the API keys page; use --key - to read it from stdin
 darkeagle agent status                         # connected? last event? which collectors run?
 darkeagle agent test-event                     # send one test event right now
@@ -148,8 +151,8 @@ After editing: `sudo systemctl restart darkeagle-agent`.
   To use it, add the `darkeagle-agent` user to the `docker` group yourself and set `DARKEAGLE_COLLECTORS=all`.
 - Without a Dark Eagle account `doctor` is the whole product; the agent needs a key.
 - `scripts/install.sh` downloads a release binary, verifies the minisign signature on `SHA256SUMS` (when `minisign`
-  is installed) and the SHA-256 of the binary. Nothing is hosted yet, so it refuses to run without
-  `DARKEAGLE_RELEASE_URL`. `scripts/release.sh VERSION` builds the files it expects; the `release` workflow does the same on a `v*` tag.
+  is installed) and the SHA-256 of the binary. By default it downloads from this repository's GitHub releases (the repository has to be public for that);
+  `DARKEAGLE_RELEASE_URL` points it elsewhere. `scripts/release.sh VERSION` builds the files it expects; the `release` workflow does the same on a `v*` tag.
 
 What the Dark Eagle API has to accept and what rules it should run on these events:
 [`docs/host-protocol.md`](docs/host-protocol.md).

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Dark Eagle server installer. Downloads the darkeagle binary, checks its SHA-256 and installs the agent.
 #
-#   curl -fsSL <release-url>/install.sh | sudo sh -s -- --key de_...
+#   curl -fsSL https://raw.githubusercontent.com/cyeaglesec-lab/Server-Agent/main/scripts/install.sh | sudo sh -s -- --key de_...
 #
-# NOTHING IS PUBLISHED YET: there is no release location and no signing key. Until there is, set
-# DARKEAGLE_RELEASE_URL to wherever you put the release files (see below). This script never guesses a host.
+# Release files come from the GitHub releases of cyeaglesec-lab/Server-Agent unless DARKEAGLE_RELEASE_URL
+# (or --release-url) points elsewhere. The repository must be public for servers to download them.
 #
 # A release is a folder (or URL prefix) holding:
 #   darkeagle-linux-amd64, darkeagle-linux-arm64   the static binaries
@@ -20,7 +20,7 @@
 set -eu
 
 PUBKEY="${DARKEAGLE_MINISIGN_PUBKEY:-RWQ5D4u++HK1LolYIlKGc8NVTqeFrQH0EAp2zwAG/c5he1xvmdiKWknP}"  # key id 2EB572F8BE8B0F39
-KEY="${DARKEAGLE_API_KEY:-}"; BASE="${DARKEAGLE_RELEASE_URL:-}"; SERVICE=""; API_URL=""
+KEY="${DARKEAGLE_API_KEY:-}"; BASE="${DARKEAGLE_RELEASE_URL:-https://github.com/cyeaglesec-lab/Server-Agent/releases/latest/download}"; SERVICE=""; API_URL=""
 REQUIRE_SIG=0; DOWNLOAD_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,7 +37,6 @@ done
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 [ "$(uname -s)" = Linux ] || die "Dark Eagle is for Linux servers only."
-[ -n "$BASE" ] || die "no release location. Set DARKEAGLE_RELEASE_URL or pass --release-url (nothing is published yet)."
 [ "$DOWNLOAD_ONLY" = 1 ] || [ -n "$KEY" ] || die "missing --key de_... (create one on the API keys page)"
 [ "$DOWNLOAD_ONLY" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root: curl ... | sudo sh -s -- --key de_..."
 

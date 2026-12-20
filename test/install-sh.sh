@@ -17,7 +17,7 @@ echo tampered >> $R/darkeagle-linux-$A
 t "tampered file is refused"     "! sh $I --download-only --release-url file://$R 2>&1 | grep -q Saved && sh $I --download-only --release-url file://$R 2>&1 | grep -q mismatch"
 t "nothing saved when refused"   "[ ! -e darkeagle.verified ]"
 t "--require-signature refuses without minisign" "sh $I --download-only --require-signature --release-url file://$R 2>&1 | grep -q \"minisign tool is not installed\""
-t "no release location is an error"         "sh $I --download-only 2>&1 | grep -q \"nothing is published yet\""
+t "default release location is the GitHub releases" "grep -q \"cyeaglesec-lab/Server-Agent/releases/latest/download\" $I"
 t "http:// release is refused"   "sh $I --download-only --release-url http://example.invalid 2>&1 | grep -q \"must be https\""
 t "install needs a key"          "sh $I --release-url file://$R 2>&1 | grep -q \"missing --key\""
 [ $fail = 0 ] && echo ALL PASS || { echo SOME FAILED; exit 1; }'
