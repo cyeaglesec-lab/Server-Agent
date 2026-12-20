@@ -1,0 +1,40 @@
+// darkeagle is the Dark Eagle tool for Linux servers: `doctor` (stage 1) and `agent` (stage 2).
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+var version = "0.1.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+	switch os.Args[1] {
+	case "doctor":
+		os.Exit(runDoctor(os.Args[2:]))
+	case "version", "--version", "-v":
+		fmt.Println("darkeagle", version)
+	case "help", "--help", "-h":
+		usage(os.Stdout)
+	default:
+		fmt.Fprintf(os.Stderr, "darkeagle: unknown command %q\n\n", os.Args[1])
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+}
+
+func usage(w *os.File) {
+	fmt.Fprint(w, `Dark Eagle for Linux servers
+
+Usage:
+  darkeagle doctor [--json] [--only ssh,network,...] [--no-color]
+      Check this machine and print a score with plain-language fixes.
+      Read-only, needs no account, works without root (and says what it skipped).
+      Exit code: 0 nothing above low, 1 medium or worse found, 2 the tool itself failed.
+  darkeagle version
+`)
+}
