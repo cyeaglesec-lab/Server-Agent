@@ -147,9 +147,9 @@ After editing: `sudo systemctl restart darkeagle-agent`.
 - **Docker collector.** Reading the Docker socket is root-equivalent, so the installer does not give it access.
   To use it, add the `darkeagle-agent` user to the `docker` group yourself and set `DARKEAGLE_COLLECTORS=all`.
 - Without a Dark Eagle account `doctor` is the whole product; the agent needs a key.
-- `scripts/install.sh` downloads a release binary and verifies its SHA-256. There is a documented slot for a
-  minisign signature, but **no release location and no signing key exist yet**, so nothing is published and the
-  script refuses to run without `DARKEAGLE_RELEASE_URL`.
+- `scripts/install.sh` downloads a release binary, verifies the minisign signature on `SHA256SUMS` (when `minisign`
+  is installed) and the SHA-256 of the binary. Nothing is hosted yet, so it refuses to run without
+  `DARKEAGLE_RELEASE_URL`. `scripts/release.sh VERSION` builds the files it expects; the `release` workflow does the same on a `v*` tag.
 
 What the Dark Eagle API has to accept and what rules it should run on these events:
 [`docs/host-protocol.md`](docs/host-protocol.md).

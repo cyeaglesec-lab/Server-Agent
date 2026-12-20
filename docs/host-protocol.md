@@ -100,4 +100,4 @@ Consequences to know: `PrivateTmp` means the agent does not see other processes'
 4. **`service` = host name.** One service per machine, or should several hosts of one service share a `service` and be told apart by `host.name`? The installer supports `--service`.
 5. **Retention and volume per plan.** `host.ssh_auth` is the high-volume type; does the server want a per-organization rate limit (the agent already batches, but a bot-net can produce 100 events/s on one host)?
 6. **Time window for dedupe.** The agent only re-sends on failure within about a minute, but agent restarts after a crash re-baseline (`initial:true`). Is 24 h dedupe on `(organization, id)` enough, or should "initial" events dedupe on `(host, type, port)`?
-7. **Signed releases.** `install.sh` has a documented slot for a minisign/cosign signature but no key exists yet; who owns the release key and where do releases live?
+7. **Releases.** A minisign release key exists (public half is in `scripts/install.sh`, private half is held by the repo owner). Where do releases and `install.sh` live (GitHub Releases or `get.dark.cyeagle.io`)?
