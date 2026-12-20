@@ -9,15 +9,17 @@
 # A release is a folder (or URL prefix) holding:
 #   darkeagle-linux-amd64, darkeagle-linux-arm64   the static binaries
 #   SHA256SUMS                                     `sha256sum darkeagle-linux-*` output
-#   SHA256SUMS.minisig                             minisign signature of SHA256SUMS (optional until a key exists)
+#   SHA256SUMS.minisig                             minisign signature of SHA256SUMS (checked whenever minisign is installed)
 #
-# Signature slot (documented, not faked): when DARKEAGLE_MINISIGN_PUBKEY (the public key string, RWS...)
-# is set and `minisign` is installed, SHA256SUMS is verified with it before anything else is trusted.
-# With --require-signature a missing key, tool or signature is a hard error. Without a published key the
-# script says plainly that only the checksum was checked, which protects against corruption, not against a
-# compromised download host.
+# Signature: the release key below (public half; the private half is kept offline by the owner) signs
+# SHA256SUMS. When the `minisign` tool is installed, the signature is checked before the checksum is trusted,
+# and a missing or wrong signature is a hard error. Without `minisign` the script says plainly that only the
+# checksum was checked, which protects against corruption, not against a compromised download host.
+# With --require-signature a missing minisign tool is also an error.
+# DARKEAGLE_MINISIGN_PUBKEY overrides the key (for a fork or a rotated key).
 set -eu
 
+PUBKEY="${DARKEAGLE_MINISIGN_PUBKEY:-RWQ5D4u++HK1LolYIlKGc8NVTqeFrQH0EAp2zwAG/c5he1xvmdiKWknP}"  # key id 2EB572F8BE8B0F39
 KEY="${DARKEAGLE_API_KEY:-}"; BASE="${DARKEAGLE_RELEASE_URL:-}"; SERVICE=""; API_URL=""
 REQUIRE_SIG=0; DOWNLOAD_ONLY=0
 while [ $# -gt 0 ]; do
@@ -55,13 +57,13 @@ fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download SHA256SUMS
 
 # 1. signature slot
 SIG=none
-if [ -n "${DARKEAGLE_MINISIGN_PUBKEY:-}" ] && command -v minisign >/dev/null 2>&1; then
+if command -v minisign >/dev/null 2>&1; then
   fetch "$BASE/SHA256SUMS.minisig" "$TMP/SHA256SUMS.minisig" || die "SHA256SUMS.minisig is missing"
-  minisign -Vm "$TMP/SHA256SUMS" -P "$DARKEAGLE_MINISIGN_PUBKEY" -x "$TMP/SHA256SUMS.minisig" >/dev/null 2>&1 \
+  minisign -Vm "$TMP/SHA256SUMS" -P "$PUBKEY" -x "$TMP/SHA256SUMS.minisig" >/dev/null 2>&1 \
     || die "signature check FAILED. Do not install this file."
   SIG=verified
 elif [ "$REQUIRE_SIG" = 1 ]; then
-  die "--require-signature set, but DARKEAGLE_MINISIGN_PUBKEY or the minisign tool is missing."
+  die "--require-signature set, but the minisign tool is not installed."
 fi
 
 # 2. checksum
@@ -71,7 +73,7 @@ if command -v sha256sum >/dev/null 2>&1; then GOT="$(sha256sum "$TMP/darkeagle" 
 else GOT="$(shasum -a 256 "$TMP/darkeagle" | awk '{print $1}')"; fi
 [ "$GOT" = "$WANT" ] || die "checksum mismatch (expected $WANT, got $GOT). Do not install this file."
 if [ "$SIG" = verified ]; then echo "Checksum and signature verified."
-else echo "Checksum verified. No signature was checked (no signing key is published yet)."; fi
+else echo "Checksum verified. Signature NOT checked (minisign is not installed)."; fi
 
 [ "$DOWNLOAD_ONLY" = 1 ] && { cp "$TMP/darkeagle" ./darkeagle.verified; echo "Saved ./darkeagle.verified"; exit 0; }
 
