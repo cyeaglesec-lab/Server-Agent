@@ -76,9 +76,81 @@ internet with no password). High means a serious problem to fix this week. Mediu
 
 ## Agent
 
-The agent is described in [`docs/host-protocol.md`](docs/host-protocol.md) (what leaves the machine,
-what the Dark Eagle API must accept). Install, uninstall and the privacy details are added there and in
-this README as stage 2 lands.
+A small background service that sends what happens on this host to Dark Eagle, so brute-force logins,
+a new open port or a new account show up as an incident instead of staying in a log nobody reads.
+
+```bash
+sudo darkeagle agent install --key de_...     # key from the API keys page; use --key - to read it from stdin
+darkeagle agent status                         # connected? last event? which collectors run?
+darkeagle agent test-event                     # send one test event right now
+sudo darkeagle agent uninstall                 # removes everything the install created
+```
+
+`install` does five things, and prints each one: copies the binary to `/usr/local/bin/darkeagle`, creates the
+unprivileged user `darkeagle-agent` (groups `adm` and `systemd-journal`, no shell, no home), writes
+`/etc/darkeagle/agent.env` (mode 600, root only), installs a hardened systemd unit and starts it. Then it sends
+one test event and says plainly whether it is **connected**, or why not (key rejected, no route to the API).
+`uninstall` removes only what the install recorded; a binary or user that existed before stays.
+
+### What it watches
+
+| Collector | Event | Source |
+|---|---|---|
+| `ssh` | `host.ssh_auth` | journald (`sshd`), or `/var/log/auth.log`, or `/var/log/secure` |
+| `sudo` | `host.sudo` | the same log source |
+| `accounts` | `host.account_change` | size and mtime of `/etc/passwd`, `group`, `shadow` (never opened) |
+| `ports` | `host.port_listen` | `/proc/net/tcp`, `tcp6`; program name from `/proc/<pid>/comm` |
+| `persistence` | `host.persistence_change` | names and mtimes in cron dirs and `/etc/systemd/system` |
+| `docker` | `host.container_start` | the Docker socket; **off by default**, see below |
+| `doctor` | `host.doctor_result` | `darkeagle doctor` every 6 h: finding ids and severities only |
+
+Each event has a fixed small set of fields ([`docs/host-event-schema.json`](docs/host-event-schema.json),
+closed: nothing else can be sent). Examples of what is **not** in them: log lines, usernames that do not exist
+on the machine (sent as `invalid`, because attackers type passwords into the user field), sudo arguments,
+file names outside cron/systemd, container environments or command lines.
+
+### Configuration
+
+`/etc/darkeagle/agent.env`, read by systemd (the agent process itself reads only its environment):
+
+| Variable | Default | |
+|---|---|---|
+| `DARKEAGLE_API_KEY` | required | `de_` + 43 characters |
+| `DARKEAGLE_API_URL` | `https://api.dark.cyeagle.io` | plain `http://` only for loopback (tests) |
+| `DARKEAGLE_SERVICE` | the host name | how this machine is named in the portal |
+| `DARKEAGLE_ENVIRONMENT` | `production` | |
+| `DARKEAGLE_COLLECTORS` | `all,-docker` | e.g. `ssh,sudo,ports`, or `all,-persistence` |
+| `DARKEAGLE_DOCTOR_INTERVAL` | `6h` | at least `1m`, or `0` to turn the re-run off |
+| `DARKEAGLE_AUTH_LOG` | auto | force a log file instead of journald |
+
+After editing: `sudo systemctl restart darkeagle-agent`.
+
+### How it behaves
+
+- **Outbound HTTPS only.** No listening port, nothing is ever pulled from the network and executed.
+- **Never blocks the host.** Events go into a bounded in-memory queue; if the API is slow or down the agent
+  retries a batch five times with backoff, then gives it up; when the queue is full new events are dropped. Either way it tells the API how many were lost (`dropped`),
+  the same protocol as the Node SDK. A rejected key (401) stops sending for good and `agent status` says so.
+- **Small.** About 7 MB RSS idle, well under 1% CPU; `MemoryMax=64M` in the unit as a hard ceiling.
+  Measured numbers are in the stage 2 report.
+- **Hardened unit.** `NoNewPrivileges`, empty `CapabilityBoundingSet`, `ProtectSystem=strict`,
+  `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, kernel protections, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`.
+
+### Things to know
+
+- The agent runs as a normal user, so its doctor re-run skips the checks that need root and reports
+  `ranAsRoot: false`. Run `sudo darkeagle doctor` yourself for the full picture.
+- `PrivateTmp` means it does not see other programs' `/tmp`; the persistence collector therefore covers
+  cron and systemd, not `/tmp`.
+- **Docker collector.** Reading the Docker socket is root-equivalent, so the installer does not give it access.
+  To use it, add the `darkeagle-agent` user to the `docker` group yourself and set `DARKEAGLE_COLLECTORS=all`.
+- Without a Dark Eagle account `doctor` is the whole product; the agent needs a key.
+- `scripts/install.sh` downloads a release binary and verifies its SHA-256. There is a documented slot for a
+  minisign signature, but **no release location and no signing key exist yet**, so nothing is published and the
+  script refuses to run without `DARKEAGLE_RELEASE_URL`.
+
+What the Dark Eagle API has to accept and what rules it should run on these events:
+[`docs/host-protocol.md`](docs/host-protocol.md).
 
 ## Build and test
 
@@ -87,6 +159,8 @@ Go is not required on the host. `scripts/dgo.sh` runs the toolchain in a `golang
 ```bash
 scripts/dgo.sh go vet ./... && scripts/dgo.sh go test ./...
 test/run-doctor-containers.sh      # Debian 12, Ubuntu 24.04, Rocky 9 with planted problems; output in dist/out/
+test/systemd-container.sh          # real systemd: install the agent, produce events, check the mock ingest, uninstall
+test/install-sh.sh                 # scripts/install.sh checksum handling
 ```
 
 Unit tests build a throw-away fixture tree per case (files, modes, ages, symlinks) and canned command

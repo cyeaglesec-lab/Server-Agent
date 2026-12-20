@@ -21,6 +21,8 @@ func main() {
 	switch os.Args[1] {
 	case "doctor":
 		os.Exit(runDoctor(os.Args[2:]))
+	case "agent":
+		os.Exit(runAgent(os.Args[2:]))
 	case "version", "--version", "-v":
 		fmt.Println("darkeagle", version)
 	case "help", "--help", "-h":
@@ -40,6 +42,9 @@ Usage:
       Check this machine and print a score with plain-language fixes.
       Read-only, needs no account, works without root (and says what it skipped).
       Exit code: 0 nothing above low, 1 medium or worse found, 2 the tool itself failed.
+  sudo darkeagle agent install --key de_...
+      Run the small background service that sends host events (ssh logins, sudo,
+      new ports, ...) to Dark Eagle. Also: agent uninstall | status | test-event.
   darkeagle version
 `)
 }
