@@ -89,6 +89,8 @@ darkeagle agent test-event                     # send one test event right now
 sudo darkeagle agent uninstall                 # removes everything the install created
 ```
 
+**Upgrading:** run the same install command again with the same key. It replaces the binary and restarts the service, and says whether it is connected.
+
 `install` does five things, and prints each one: copies the binary to `/usr/local/bin/darkeagle`, creates the
 unprivileged user `darkeagle-agent` (groups `adm` and `systemd-journal`, no shell, no home), writes
 `/etc/darkeagle/agent.env` (mode 600, root only), installs a hardened systemd unit and starts it. Then it sends
