@@ -31,6 +31,8 @@ check "runs as darkeagle-agent"           "[ \"\$(ps -o user= -p $PID)\" = 'dark
 check "no capabilities"                   "grep -q '^CapEff:.0000000000000000' /proc/$PID/status"
 check "NoNewPrivileges set"               "grep -q '^NoNewPrivs:.1' /proc/$PID/status"
 check "listens on nothing"                "! ss -ltnp 2>/dev/null | grep -q \"pid=$PID,\""
+check "state dir is 700 and the agent's own" "[ \"\$(stat -c '%a %U' /var/lib/darkeagle-agent)\" = '700 darkeagle-agent' ]"
+check "file baseline written (600)"       "[ \"\$(stat -c '%a' /var/lib/darkeagle-agent/file-baseline.json)\" = '600' ]"
 check "cannot read the env file"          "! su -s /bin/sh darkeagle-agent -c 'cat /etc/darkeagle/agent.env' 2>/dev/null"
 
 echo "== generate host events =="
@@ -42,6 +44,8 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=no -i /tmp/alice_key alice@127.0.0
 logger -t sshd -p auth.info "Failed password for invalid user Sup3rSecret from 198.51.100.7 port 4000 ssh2"
 logger -t sshd -p auth.info "Failed password for root from 198.51.100.7 port 4001 ssh2"
 su alice -c 'sudo -n /usr/bin/id >/dev/null'
+echo "# tampered" >>/etc/ssh/sshd_config        # file integrity: modified
+printf 'auth sufficient pam_permit.so\n' >/etc/pam.d/evil   # file integrity: created
 useradd bob; groupadd ops
 (nc -l 4444 >/dev/null 2>&1 &) ; sleep 0.5
 echo '* * * * * root /bin/true' >/etc/cron.d/sneaky
@@ -58,6 +62,10 @@ check "account added (passwd)"            "grep -q 'EVENT host.account_change .*
 check "new listening port 4444"           "grep -q 'EVENT host.port_listen .*port=4444' /tmp/mock.log"
 check "persistence: cron"                 "grep -q 'EVENT host.persistence_change .*kind=cron' /tmp/mock.log"
 check "persistence: systemd service"      "grep -q 'EVENT host.persistence_change .*kind=systemd_service' /tmp/mock.log"
+check "file integrity: sshd_config modified" "grep -E 'EVENT host.file_changed ' /tmp/mock.log | grep 'path=/etc/ssh/sshd_config' | grep -q 'change=modified'"
+check "file integrity: pam.d file created"   "grep -E 'EVENT host.file_changed ' /tmp/mock.log | grep 'path=/etc/pam.d/evil' | grep -q 'change=created'"
+check "file integrity sent no content"       "! grep -q 'tampered\|pam_permit' /tmp/mock.log"
+check "heartbeat carries fail2ban=missing"   "grep -E 'EVENT host.heartbeat ' /tmp/mock.log | grep -q 'fail2ban=missing'"
 check "doctor result sent"                "grep -q 'EVENT host.doctor_result' /tmp/mock.log"
 check "invalid username never sent"       "! grep -q 'Sup3rSecret\|attacker' /tmp/mock.log"
 
@@ -78,11 +86,20 @@ echo "CPU idle: $(awk -v a=$t1 -v b=$t2 -v hz=$HZ 'BEGIN{printf "%.3f%% over 60 
 echo "cgroup MemoryCurrent: $(systemctl show -p MemoryCurrent --value darkeagle-agent) bytes (limit MemoryMax=64M)"
 echo "threads: $(awk '/Threads/{print $2}' /proc/$PID/status)"
 
+echo "== unit refresh (what darkeagle update does after replacing the binary) =="
+sed -i '/^StateDirectory/d' /etc/systemd/system/darkeagle-agent.service
+/usr/local/bin/darkeagle agent refresh-unit
+check "refresh-unit restores StateDirectory" "grep -q '^StateDirectory=darkeagle-agent' /etc/systemd/system/darkeagle-agent.service"
+systemctl restart darkeagle-agent; sleep 3
+check "service active after restart"      "systemctl is-active --quiet darkeagle-agent"
+check "baseline survives the restart"     "[ -s /var/lib/darkeagle-agent/file-baseline.json ]"
+
 echo "== uninstall =="
 /src/dist/darkeagle-linux-arm64 agent uninstall
 check "unit gone"                         "[ ! -e /etc/systemd/system/darkeagle-agent.service ]"
 check "env dir gone"                      "[ ! -e /etc/darkeagle ]"
 check "user gone"                         "! id darkeagle-agent >/dev/null 2>&1"
+check "state dir gone"                    "[ ! -e /var/lib/darkeagle-agent ]"
 check "binary gone"                       "[ ! -e /usr/local/bin/darkeagle ]"
 check "service stopped"                   "! systemctl is-active --quiet darkeagle-agent"
 check "status says not installed"         "/src/dist/darkeagle-linux-arm64 agent status | grep -q 'not installed'"

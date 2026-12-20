@@ -20,6 +20,7 @@ const (
 	UnitPath    = "/etc/systemd/system/" + UnitName
 	ManifestRel = "/etc/darkeagle/install.json"
 	StatusPath  = "/run/darkeagle-agent/status.json"
+	StateDir    = "/var/lib/darkeagle-agent"
 )
 
 // The unit. The daemon reads only environment variables: systemd loads the root-only env file
@@ -41,6 +42,8 @@ Restart=always
 RestartSec=5
 RuntimeDirectory=darkeagle-agent
 RuntimeDirectoryMode=0755
+StateDirectory=darkeagle-agent
+StateDirectoryMode=0700
 
 # Hardening: outbound HTTPS only, read-only on the host, no privileges.
 NoNewPrivileges=yes
@@ -208,6 +211,9 @@ func Uninstall(s Sys) error {
 	}
 	rm(UnitPath, UnitPath)
 	s.Run("systemctl", "daemon-reload")
+	if os.RemoveAll(s.p(StateDir)) == nil { // the file-integrity baseline systemd created for the service
+		s.say("Removed %s", StateDir)
+	}
 	rm(EnvFile, EnvFile)
 	rm(ManifestRel, ManifestRel)
 	os.Remove(s.p("/etc/darkeagle")) // only if empty
@@ -369,4 +375,25 @@ func PrintStatus(s Sys, statusFile string) bool {
 		s.say("  Log source:  %s", st.LogSource)
 	}
 	return healthy
+}
+
+// RefreshUnit rewrites the service file when this version's text differs from what is installed (a release
+// may need new permissions) and reloads systemd. It does nothing if the service was never installed.
+// `darkeagle update` calls it through the new program, then restarts the service.
+func RefreshUnit(s Sys) error {
+	if s.UID != 0 {
+		return errors.New("refreshing the service file needs root")
+	}
+	old, err := os.ReadFile(s.p(UnitPath))
+	if err != nil || string(old) == unitText {
+		return nil
+	}
+	if err := os.WriteFile(s.p(UnitPath), []byte(unitText), 0o644); err != nil {
+		return err
+	}
+	if out, err := s.Run("systemctl", "daemon-reload"); err != nil {
+		return fmt.Errorf("systemctl daemon-reload failed: %v %s", err, strings.TrimSpace(out))
+	}
+	s.say("Updated %s", UnitPath)
+	return nil
 }

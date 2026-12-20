@@ -15,7 +15,7 @@ const (
 	EnvFile    = "/etc/darkeagle/agent.env"
 )
 
-var AllCollectors = []string{"ssh", "sudo", "accounts", "ports", "persistence", "docker", "doctor"}
+var AllCollectors = []string{"ssh", "sudo", "accounts", "ports", "persistence", "files", "docker", "doctor"}
 
 var keyShape = regexp.MustCompile(`^de_[A-Za-z0-9_-]{43}$`)
 
@@ -28,6 +28,7 @@ type Config struct {
 	Root                           string                                            // filesystem prefix, for tests
 	Poll                           time.Duration                                     // base polling step, for tests
 	StatusFile                     string                                            // where the daemon writes its small status JSON
+	StateDir                       string                                            // where the file-integrity baseline is kept ("" = memory only)
 	SendEvery                      time.Duration                                     // batch interval, default 5s (tests shorten it)
 	RunCmd                         func(name string, args ...string) (string, error) // tests: replaces the doctor's command runner
 }
@@ -38,6 +39,10 @@ func ConfigFromEnv(get func(string) string) (Config, error) {
 	c := Config{Key: strings.TrimSpace(get("DARKEAGLE_API_KEY")), URL: strings.TrimSpace(get("DARKEAGLE_API_URL")),
 		Service: get("DARKEAGLE_SERVICE"), Environment: get("DARKEAGLE_ENVIRONMENT"), AuthLog: get("DARKEAGLE_AUTH_LOG"),
 		DockerSock: get("DARKEAGLE_DOCKER_SOCKET"), StatusFile: get("DARKEAGLE_STATUS_FILE"), DoctorEvery: 6 * time.Hour}
+	c.StateDir = get("DARKEAGLE_STATE_DIR")
+	if c.StateDir == "" { // systemd sets STATE_DIRECTORY for StateDirectory=
+		c.StateDir, _, _ = strings.Cut(get("STATE_DIRECTORY"), ":")
+	}
 	if c.Key == "" {
 		return c, fmt.Errorf("DARKEAGLE_API_KEY is not set (see /etc/darkeagle/agent.env)")
 	}

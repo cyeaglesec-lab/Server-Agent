@@ -23,6 +23,8 @@ func main() {
 		os.Exit(runDoctor(os.Args[2:]))
 	case "agent":
 		os.Exit(runAgent(os.Args[2:]))
+	case "update":
+		os.Exit(runUpdate(os.Args[2:]))
 	case "version", "--version", "-v":
 		fmt.Println("darkeagle", version)
 	case "help", "--help", "-h":
@@ -45,6 +47,10 @@ Usage:
   sudo darkeagle agent install --key de_...
       Run the small background service that sends host events (ssh logins, sudo,
       new ports, ...) to Dark Eagle. Also: agent uninstall | status | test-event.
+  sudo darkeagle update [--check]
+      Update this program to the latest release (checks SHA-256 and the release signature,
+      then restarts the service). --check only says whether a newer version exists.
+      It never runs by itself: updating is always your decision.
   darkeagle version
 `)
 }

@@ -37,12 +37,13 @@ Rates below are for a normal server; the agent caps what it sends (see "Limits")
 | `host.persistence_change` | `kind` cron\|systemd_service\|systemd_timer, `change` added\|modified\|removed, `name` | A cron file or systemd unit appeared, changed or disappeared. Only the file **name**; contents are never read. |
 | `host.container_start` | `name`, `image`, `privileged`, `hostNetwork`, `hostPid`, `mountsDockerSock`, `publicPorts[]`, `initial` | A Docker container is running. Needs the agent to reach the Docker socket (off by default; see Privacy). Env vars and command lines are never read. |
 | `host.doctor_result` | `score`, `ranAsRoot`, `skipped`, `counts{critical,high,medium,low}`, `findings[{id,severity}]` | Result of `darkeagle doctor` run by the agent (at start, then every 6 h). **Finding ids and severities only**, no evidence. |
-| `host.heartbeat` | none | Proof of life: sent right after start, then every 15 min, regardless of what else happens. |
+| `host.heartbeat` | `fail2ban` active\|installed\|missing, `sshdJail` (optional, boolean) | Proof of life: sent right after start, then every 15 min, regardless of what else happens. `fail2ban` is on every heartbeat (service running / program present but not running / absent). `sshdJail` is present only when fail2ban is active **and** the agent could read `fail2ban-client status` without root (rare: the socket is normally root-only); absent means unknown, not false. |
+| `host.file_changed` | `path`, `change` created\|modified\|removed | A watched file (sshd_config(.d), sudoers(.d), authorized_keys, ld.so.preload, pam.d/*, /etc/crontab) was created, changed or removed. Path (≤ 256 chars) and kind only; no content, no hash. The first run after install records a baseline and sends nothing; the baseline persists, so a change made while the agent was down is reported at its next start. Files the agent user cannot read but can stat (e.g. /etc/sudoers) are compared by size+mtime; files it cannot see are never reported (so absence of events is not proof of no change). `/home/<user>/.ssh/authorized_keys` paths contain an existing local account name. |
 | `sdk.test` | none | Install / `test-event` check. |
 
 ## What the Backend session has to add
 
-1. **Whitelist** the `host.*` types (seven, plus `host.heartbeat`), the `go` language, the `host` object. Reuse `host-event-schema.json` as the validator (it is the same envelope plus these types).
+1. **Whitelist** the `host.*` types (the seven original ones, `host.heartbeat` and `host.file_changed`), the `go` language, the `host` object. Reuse `host-event-schema.json` as the validator (it is the same envelope plus these types).
 2. **Parse and store** each type in its own typed columns (or one JSONB table keyed by type). Suggested indexes: `(service, ts)`, `(type, ts)`, and `ip` for `host.ssh_auth`.
 3. **Retention.** Suggest 30 days for `host.ssh_auth` (volume: an internet-facing sshd sees thousands of failures a day), 90 days for the rest, `host.doctor_result` forever (it is the trend line).
 4. **Dedupe** on `(organization, id)` exactly as for the SDK. The agent re-sends the same ids and counts abandoned batches in `dropped`.
@@ -85,9 +86,11 @@ it could not. The portal's "waiting for first event" state can key off `sdk.test
 ## Privacy (what the agent never does)
 
 - Never opens `/etc/passwd`, `/etc/group`, `/etc/shadow`, cron files or unit files: it reads their size and mtime only.
+- File integrity (`host.file_changed`) reads the watched config files (sshd_config, pam.d, authorized_keys, ...) **to hash them locally**; only the path and the kind of change are sent, and the hashes stay in `/var/lib/darkeagle-agent/file-baseline.json` (mode 600). Fail2ban is only observed (`systemctl is-active`, `fail2ban-client status`); nothing is ever installed, started or changed.
+- Updates are manual (`sudo darkeagle update`), verified by SHA-256 and a minisign signature against the release key built into the program. The agent never updates itself.
 - Never sends a log line. It parses a line in memory and sends the fields in the table; the rest is discarded.
 - Never sends an invalid (non-existent) username, a sudo command's arguments, a container's environment or command.
-- Never listens on a port, never runs a command it received from the network, never writes on the host except its own status file in `/run/darkeagle-agent/`.
+- Never listens on a port, never runs a command it received from the network, never writes on the host except its own status file in `/run/darkeagle-agent/` and its baseline in `/var/lib/darkeagle-agent/`.
 - Runs as the unprivileged `darkeagle-agent` user in groups `adm` (read `/var/log/auth.log`) and `systemd-journal`, with no capabilities (`CapabilityBoundingSet=` empty), `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, address families limited to IP and Unix, `MemoryMax=64M`.
 - The Docker collector needs the Docker socket, which is root-equivalent. The installer **never** adds the agent to the `docker` group; the collector is off unless the operator grants access and sets `DARKEAGLE_COLLECTORS=all`.
 

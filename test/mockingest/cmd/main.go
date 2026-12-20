@@ -30,7 +30,7 @@ func main() {
 
 func summary(e map[string]any) string {
 	out := ""
-	for _, k := range []string{"outcome", "method", "user", "userExists", "ip", "port", "scope", "process", "change", "file", "name", "kind", "initial", "privileged", "score"} {
+	for _, k := range []string{"outcome", "method", "user", "userExists", "ip", "port", "scope", "process", "change", "file", "name", "kind", "path", "fail2ban", "sshdJail", "initial", "privileged", "score"} {
 		if v, ok := e[k]; ok {
 			out += fmt.Sprintf("%s=%v ", k, v)
 		}

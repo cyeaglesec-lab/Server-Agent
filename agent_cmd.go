@@ -67,6 +67,12 @@ func runAgent(args []string) int {
 			return 1
 		}
 		return 0
+	case "refresh-unit": // run by `darkeagle update` through the new program
+		if err := agent.RefreshUnit(realSys()); err != nil {
+			fmt.Fprintln(os.Stderr, "darkeagle agent refresh-unit:", err)
+			return 1
+		}
+		return 0
 	case "uninstall":
 		if err := agent.Uninstall(realSys()); err != nil {
 			fmt.Fprintln(os.Stderr, "darkeagle agent uninstall:", err)

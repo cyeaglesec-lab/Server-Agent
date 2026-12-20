@@ -14,7 +14,7 @@ No runtime needed on the server: Go, standard library only, `CGO_ENABLED=0`, Lin
 - It never changes anything on the machine. `doctor` only reads. The agent only reads, and only
   `agent install` / `agent uninstall` (which you run yourself, as root) write.
 - It never opens a listening port. The agent connects out over HTTPS and nothing else.
-- It never runs commands that arrive from the network. There is no remote shell, no remote config, no updater.
+- It never runs commands that arrive from the network. There is no remote shell and no remote config. The program updates only when you run `darkeagle update` yourself.
 - It never sends file contents, passwords, keys, command lines, environment variables or log text
   beyond the few parsed fields listed in [`docs/host-protocol.md`](docs/host-protocol.md).
 - `doctor` never prints secrets. Findings carry names and counts only ("1 .env file in /srv/app"),
@@ -89,7 +89,23 @@ darkeagle agent test-event                     # send one test event right now
 sudo darkeagle agent uninstall                 # removes everything the install created
 ```
 
-**Upgrading:** run the same install command again with the same key. It replaces the binary and restarts the service, and says whether it is connected.
+### Updating
+
+```bash
+darkeagle update --check     # is there a newer release? changes nothing, no root needed
+sudo darkeagle update        # download, verify, replace the binary, restart the service
+```
+
+`update` asks GitHub which release is latest, downloads the binary for this CPU together with `SHA256SUMS` and
+`SHA256SUMS.minisig`, and installs it only if **both** checks pass: the binary's SHA-256 matches the list, and the
+list carries a valid minisign signature from the Dark Eagle release key, whose public half is built into the program
+(the same key as `scripts/install.sh`). It refuses an older or equal version, writes the new file next to the old one
+and renames it over it (atomic), has the new program rewrite the service file if a release needs new permissions,
+then restarts the service. Needs root; as a normal user it says so and changes nothing.
+
+**There are no automatic updates, on purpose.** A program that replaces itself in the background is exactly what a
+supply-chain attack wants; here a person decides, and every update is still checked against the signature.
+(Running the install command again with your key also upgrades, and works on machines where `update` cannot reach GitHub.)
 
 `install` does five things, and prints each one: copies the binary to `/usr/local/bin/darkeagle`, creates the
 unprivileged user `darkeagle-agent` (groups `adm` and `systemd-journal`, no shell, no home), writes
@@ -106,14 +122,38 @@ one test event and says plainly whether it is **connected**, or why not (key rej
 | `accounts` | `host.account_change` | size and mtime of `/etc/passwd`, `group`, `shadow` (never opened) |
 | `ports` | `host.port_listen` | `/proc/net/tcp`, `tcp6`; program name from `/proc/<pid>/comm` |
 | `persistence` | `host.persistence_change` | names and mtimes in cron dirs and `/etc/systemd/system` |
+| `files` | `host.file_changed` | SHA-256 baseline of `sshd_config(.d)`, `sudoers(.d)`, `authorized_keys`, `ld.so.preload`, `pam.d`, `/etc/crontab`; see below |
 | `docker` | `host.container_start` | the Docker socket; **off by default**, see below |
 | `doctor` | `host.doctor_result` | `darkeagle doctor` every 6 h: finding ids and severities only |
-| (always on) | `host.heartbeat` | at start, then every 15 min; lets the portal say "a server stopped reporting" |
+| (always on) | `host.heartbeat` | at start, then every 15 min; lets the portal say "a server stopped reporting". Also carries `fail2ban`: `active` / `installed` / `missing`, and `sshdJail` when readable (see below) |
 
 Each event has a fixed small set of fields ([`docs/host-event-schema.json`](docs/host-event-schema.json),
 closed: nothing else can be sent). Examples of what is **not** in them: log lines, usernames that do not exist
 on the machine (sent as `invalid`, because attackers type passwords into the user field), sudo arguments,
 file names outside cron/systemd, container environments or command lines.
+
+### File integrity (`files`)
+
+Watched: `/etc/ssh/sshd_config` and `sshd_config.d/*`, `/etc/sudoers` and `sudoers.d/*`, `/root/.ssh/authorized_keys` and
+`/home/*/.ssh/authorized_keys`, `/etc/ld.so.preload`, `/etc/pam.d/*`, `/etc/crontab`. (passwd, shadow, group and cron/systemd
+jobs already have their own collectors.) The agent keeps a SHA-256 of each file in its state directory
+`/var/lib/darkeagle-agent` (mode 700, owned by the agent user, removed by `uninstall`). The first run only records that
+baseline and sends nothing; after that, a file that appears, changes or disappears becomes one `host.file_changed` event with
+the **path and the kind of change (`created`, `modified`, `removed`)**. The content and the hash are never sent. The baseline
+survives restarts, so a change made while the agent was stopped is reported when it starts again.
+
+The agent runs without privileges, so it can only see what an ordinary user can see. `sshd_config`, `pam.d`, `ld.so.preload` and
+`/etc/crontab` are normally world-readable and are hashed. Files it may look at but not read (usually `/etc/sudoers`) are
+tracked by size and modification time instead. Files it cannot even see (`/etc/sudoers.d/`, `/root/.ssh/`, and `authorized_keys`
+under home directories that are not world-searchable) are skipped quietly. Giving the agent more reach would mean giving it
+`CAP_DAC_READ_SEARCH`, which lets it read every file; the installer does not do that.
+
+### fail2ban (read-only)
+
+Every heartbeat says whether fail2ban is `active` (service running), `installed` (program present, not running) or `missing`.
+When active, the agent also runs `fail2ban-client status` as its own unprivileged user and, only if that works, adds
+`sshdJail: true|false`. fail2ban's control socket is normally root-only, so most servers will not report `sshdJail`. The agent
+never installs, configures or restarts fail2ban and has no sudo rights.
 
 ### Configuration
 
@@ -128,6 +168,7 @@ file names outside cron/systemd, container environments or command lines.
 | `DARKEAGLE_COLLECTORS` | `all,-docker` | e.g. `ssh,sudo,ports`, or `all,-persistence` |
 | `DARKEAGLE_DOCTOR_INTERVAL` | `6h` | at least `1m`, or `0` to turn the re-run off |
 | `DARKEAGLE_AUTH_LOG` | auto | force a log file instead of journald |
+| `DARKEAGLE_STATE_DIR` | `/var/lib/darkeagle-agent` (systemd's `StateDirectory`) | where the file-integrity baseline is kept; without one it lives in memory only |
 
 After editing: `sudo systemctl restart darkeagle-agent`.
 

@@ -132,3 +132,30 @@ func TestReinstallKeepsOtherSettings(t *testing.T) {
 		t.Errorf("env: %s", env)
 	}
 }
+
+func TestRefreshUnit(t *testing.T) {
+	s, r, _ := fakeRoot(t)
+	if err := RefreshUnit(s); err != nil || len(r.calls) != 0 { // never installed: nothing to do
+		t.Fatalf("err %v calls %v", err, r.calls)
+	}
+	os.MkdirAll(s.Root+"/etc/systemd/system", 0o755)
+	os.WriteFile(s.Root+UnitPath, []byte("[Service]\nold unit from v0.1.1\n"), 0o644)
+	if err := RefreshUnit(s); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(s.Root + UnitPath); string(b) != unitText || !strings.Contains(string(b), "StateDirectory=darkeagle-agent") {
+		t.Error("unit not rewritten")
+	}
+	if strings.Join(r.calls, "|") != "systemctl daemon-reload" {
+		t.Errorf("calls: %v", r.calls)
+	}
+	r.calls = nil
+	RefreshUnit(s) // already current: no reload
+	if len(r.calls) != 0 {
+		t.Errorf("reloaded an unchanged unit: %v", r.calls)
+	}
+	s.UID = 1000
+	if RefreshUnit(s) == nil {
+		t.Error("refresh without root must fail")
+	}
+}

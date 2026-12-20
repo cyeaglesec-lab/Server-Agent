@@ -77,9 +77,9 @@ func Run(ctx context.Context, cfg Config, version string, logf func(string, ...a
 	}
 
 	start("sender", func() { sender.Run(ctx) })
-	// proof of life for "a server stopped reporting"; always on, carries no data
+	// proof of life for "a server stopped reporting"; always on. Carries only the fail2ban state (read-only checks).
 	start("heartbeat", func() {
-		every(ctx, h.cfg.step(15*time.Minute), func(bool) { h.emit(newEvent("host.heartbeat", time.Now(), Event{})) })
+		every(ctx, h.cfg.step(15*time.Minute), func(bool) { h.emit(newEvent("host.heartbeat", time.Now(), h.fail2ban())) })
 	})
 	if ssh, sudo := on("ssh"), on("sudo"); ssh || sudo {
 		src := h.logs(ctx, ssh, sudo)
@@ -101,6 +101,9 @@ func Run(ctx context.Context, cfg Config, version string, logf func(string, ...a
 	}
 	if on("persistence") {
 		start("persistence", func() { h.persistence(ctx) })
+	}
+	if on("files") {
+		start("files", func() { h.files(ctx) })
 	}
 	if on("docker") {
 		start("docker", func() { h.docker(ctx) })

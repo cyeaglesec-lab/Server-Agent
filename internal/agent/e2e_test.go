@@ -78,6 +78,8 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.RunCmd = func(string, ...string) (string, error) { return "", os.ErrNotExist } // hermetic: no real apt/systemctl/sshd
+	write(t, root+"/etc/ssh/sshd_config", "PermitRootLogin no\n")
+	cfg.StateDir = t.TempDir()
 	cfg.Root, cfg.Poll, cfg.SendEvery, cfg.DockerSock = root, 40*time.Millisecond, 40*time.Millisecond, "/d.sock"
 
 	t.Cleanup(func() {
@@ -108,6 +110,7 @@ func TestEndToEnd(t *testing.T) {
 		"Dec 20 10:03:00 web CRON[9]: nothing to see here",
 		"",
 	}, "\n"))
+	write(t, root+"/etc/ssh/sshd_config", "PermitRootLogin yes\n") // file integrity
 	appendTo(t, root+"/etc/passwd", "toor:x:0:0::/root:/bin/sh\n")
 	time.Sleep(10 * time.Millisecond)
 	os.Chtimes(root+"/etc/shadow", time.Now().Add(time.Hour), time.Now().Add(time.Hour)) // same size, new time
@@ -119,7 +122,7 @@ func TestEndToEnd(t *testing.T) {
 	write(t, root+"/etc/systemd/system/miner.service", "[Service]\nExecStart=/tmp/m\n")
 
 	waitFor(t, "all live events", func() bool {
-		return len(srv.OfType("host.ssh_auth")) == 4 && len(srv.OfType("host.heartbeat")) >= 1 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
+		return len(srv.OfType("host.ssh_auth")) == 4 && len(srv.OfType("host.heartbeat")) >= 1 && len(srv.OfType("host.file_changed")) == 1 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
 			len(srv.OfType("host.persistence_change")) >= 2 && portSeen(srv, 6379)
 	})
 	cancel()
@@ -132,6 +135,12 @@ func TestEndToEnd(t *testing.T) {
 	ssh := srv.OfType("host.ssh_auth")
 	if ssh[0]["user"] != "invalid" || ssh[0]["userExists"] != false || ssh[1]["user"] != "root" || ssh[2]["method"] != "none" || ssh[2]["user"] != "invalid" || ssh[3]["outcome"] != "accepted" {
 		t.Errorf("ssh events: %v", ssh)
+	}
+	if f := srv.OfType("host.file_changed")[0]; f["path"] != "/etc/ssh/sshd_config" || f["change"] != "modified" {
+		t.Errorf("file_changed: %v", f)
+	}
+	if hb := srv.OfType("host.heartbeat")[0]; hb["fail2ban"] != "missing" || hb["sshdJail"] != nil {
+		t.Errorf("heartbeat: %v", hb)
 	}
 	if s := srv.OfType("host.sudo")[0]; s["command"] != "cat" || s["user"] != "deploy" {
 		t.Errorf("sudo: %v", s)

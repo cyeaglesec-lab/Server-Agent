@@ -45,6 +45,7 @@
           { "$ref": "#/definitions/persistenceChange" },
           { "$ref": "#/definitions/containerStart" },
           { "$ref": "#/definitions/doctorResult" },
+          { "$ref": "#/definitions/fileChanged" },
           { "$ref": "#/definitions/hostHeartbeat" },
           { "$ref": "#/definitions/sdkTest" }
         ]
@@ -186,15 +187,37 @@
         }
       }
     },
+    "fileChanged": {
+      "type": "object",
+      "required": ["id", "type", "ts", "path", "change"],
+      "additionalProperties": false,
+      "description": "A watched security-relevant file was created, changed or removed. Path and kind of change only: never the content and never a hash.",
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.file_changed" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Absolute path, e.g. /etc/ssh/sshd_config or /home/alice/.ssh/authorized_keys (the account name in a home path is an existing local account)." },
+        "change": { "type": "string", "enum": ["created", "modified", "removed"] }
+      }
+    },
     "hostHeartbeat": {
       "type": "object",
       "required": ["id", "type", "ts"],
       "additionalProperties": false,
-      "description": "Proof of life, sent at start and then every 15 minutes. No other fields.",
+      "description": "Proof of life, sent at start and then every 15 minutes. Also carries the read-only fail2ban facts.",
       "properties": {
         "id": { "$ref": "#/definitions/id" },
         "type": { "const": "host.heartbeat" },
-        "ts": { "$ref": "#/definitions/ts" }
+        "ts": { "$ref": "#/definitions/ts" },
+        "fail2ban": {
+          "type": "string",
+          "enum": ["active", "installed", "missing"],
+          "description": "active = the fail2ban service is running; installed = the program is present but not running; missing = not installed. Sent on every heartbeat."
+        },
+        "sshdJail": {
+          "type": "boolean",
+          "description": "Only when fail2ban is active and `fail2ban-client status` was readable without root: whether an sshd jail exists. Left out when the agent could not read it (the usual case: the socket is root-only)."
+        }
       }
     },
     "sdkTest": {
