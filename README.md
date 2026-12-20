@@ -99,13 +99,14 @@ one test event and says plainly whether it is **connected**, or why not (key rej
 
 | Collector | Event | Source |
 |---|---|---|
-| `ssh` | `host.ssh_auth` | journald (`sshd`), or `/var/log/auth.log`, or `/var/log/secure` |
+| `ssh` | `host.ssh_auth` | journald (`sshd`), or `/var/log/auth.log`, or `/var/log/secure`; failed attempts are counted once per connection, also on key-only servers (`Invalid user`, closed before login) |
 | `sudo` | `host.sudo` | the same log source |
 | `accounts` | `host.account_change` | size and mtime of `/etc/passwd`, `group`, `shadow` (never opened) |
 | `ports` | `host.port_listen` | `/proc/net/tcp`, `tcp6`; program name from `/proc/<pid>/comm` |
 | `persistence` | `host.persistence_change` | names and mtimes in cron dirs and `/etc/systemd/system` |
 | `docker` | `host.container_start` | the Docker socket; **off by default**, see below |
 | `doctor` | `host.doctor_result` | `darkeagle doctor` every 6 h: finding ids and severities only |
+| (always on) | `host.heartbeat` | at start, then every 15 min; lets the portal say "a server stopped reporting" |
 
 Each event has a fixed small set of fields ([`docs/host-event-schema.json`](docs/host-event-schema.json),
 closed: nothing else can be sent). Examples of what is **not** in them: log lines, usernames that do not exist

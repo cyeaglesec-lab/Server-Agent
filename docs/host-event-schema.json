@@ -45,6 +45,7 @@
           { "$ref": "#/definitions/persistenceChange" },
           { "$ref": "#/definitions/containerStart" },
           { "$ref": "#/definitions/doctorResult" },
+          { "$ref": "#/definitions/hostHeartbeat" },
           { "$ref": "#/definitions/sdkTest" }
         ]
       }
@@ -183,6 +184,17 @@
             }
           }
         }
+      }
+    },
+    "hostHeartbeat": {
+      "type": "object",
+      "required": ["id", "type", "ts"],
+      "additionalProperties": false,
+      "description": "Proof of life, sent at start and then every 15 minutes. No other fields.",
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.heartbeat" },
+        "ts": { "$ref": "#/definitions/ts" }
       }
     },
     "sdkTest": {

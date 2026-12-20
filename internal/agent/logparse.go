@@ -10,8 +10,11 @@ import (
 // the line is dropped here and never stored or sent.
 
 var (
-	reSSHAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port \d+`)
-	reSSHFailed   = regexp.MustCompile(`^Failed (\S+) for (invalid user )?(\S+) from (\S+) port \d+`)
+	reSSHAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port (\d+)`)
+	reSSHFailed   = regexp.MustCompile(`^Failed (\S+) for (invalid user )?(\S+) from (\S+) port (\d+)`)
+	reSSHInvalid  = regexp.MustCompile(`^Invalid user (\S+) from (\S+) port (\d+)`)
+	reSSHClosed   = regexp.MustCompile(`^(?:Connection closed by|Disconnected from|Disconnecting) (invalid|authenticating) user (\S+) (\S+) port (\d+)`)
+	reSSHMaxAuth  = regexp.MustCompile(`^(?:error: )?maximum authentication attempts exceeded for (invalid user )?(\S+) from (\S+) port (\d+)`)
 	reSudoOK      = regexp.MustCompile(`^\s*(\S+) : (?:[^;]*; )*PWD=[^;]*; USER=(\S+) ; COMMAND=(.*)$`) // TTY is absent when sudo runs from cron, su or a script
 	reSudoFail    = regexp.MustCompile(`^\s*(\S+) : (?:\d+ incorrect password attempts?|user NOT in sudoers|command not allowed)[^;]*(?:; TTY=[^;]*)?(?:; PWD=[^;]*)?(?:; USER=(\S+))?(?: ; COMMAND=(.*))?$`)
 	reAccount     = regexp.MustCompile(`[^A-Za-z0-9_.@$-]`)
@@ -43,19 +46,80 @@ func account(s string) string {
 	return s
 }
 
-// parseSSH understands sshd's "Accepted ..." and "Failed ..." lines (sshd and, since OpenSSH 9.8, sshd-session).
-func parseSSH(msg string) (Event, bool) {
+type sshKind int
+
+const (
+	sshAccepted sshKind = iota
+	sshAttempt          // "Failed <method> for ...": one real guess, counted every time
+	sshInvalid          // "Invalid user ...": first line of a connection that names a non-existent account
+	sshGaveUp           // closed or disconnected before login ("[preauth]"): the only trace key-only servers leave
+)
+
+func failed(method, user string, exists bool, ip string) Event {
+	e := Event{"outcome": "failed", "method": method, "user": account(user), "userExists": exists, "ip": ipOnly(ip)}
+	if !exists { // the name is not a local account, so it is never sent
+		e["user"] = "invalid"
+	}
+	return e
+}
+
+// parseSSH understands sshd's login lines (sshd and, since OpenSSH 9.8, sshd-session). conn is "ip:port",
+// which identifies one connection so that the several lines of one attempt can be counted once.
+func parseSSH(msg string) (e Event, conn string, kind sshKind, ok bool) {
 	if m := reSSHAccepted.FindStringSubmatch(msg); m != nil {
-		return Event{"outcome": "accepted", "method": sshMethod(m[1]), "user": account(m[2]), "userExists": true, "ip": ipOnly(m[3])}, true
+		return Event{"outcome": "accepted", "method": sshMethod(m[1]), "user": account(m[2]), "userExists": true, "ip": ipOnly(m[3])}, m[3] + ":" + m[4], sshAccepted, true
 	}
 	if m := reSSHFailed.FindStringSubmatch(msg); m != nil {
-		e := Event{"outcome": "failed", "method": sshMethod(m[1]), "user": account(m[3]), "userExists": true, "ip": ipOnly(m[4])}
-		if m[2] != "" { // "invalid user": the name is not a local account, so it is never sent
-			e["user"], e["userExists"] = "invalid", false
-		}
-		return e, true
+		return failed(sshMethod(m[1]), m[3], m[2] == "", m[4]), m[4] + ":" + m[5], sshAttempt, true
 	}
-	return nil, false
+	if m := reSSHInvalid.FindStringSubmatch(msg); m != nil {
+		return failed("none", m[1], false, m[2]), m[2] + ":" + m[3], sshInvalid, true
+	}
+	if m := reSSHClosed.FindStringSubmatch(msg); m != nil && strings.HasSuffix(msg, "[preauth]") {
+		return failed("none", m[2], m[1] == "authenticating", m[3]), m[3] + ":" + m[4], sshGaveUp, true
+	}
+	if m := reSSHMaxAuth.FindStringSubmatch(msg); m != nil {
+		return failed("none", m[2], m[1] == "", m[3]), m[3] + ":" + m[4], sshGaveUp, true
+	}
+	return nil, "", 0, false
+}
+
+// sshDedup decides which parsed ssh lines become events, so one connection attempt is one failure
+// (a password guess is still one failure each). Single goroutine, no lock.
+type sshDedup struct {
+	seen  map[string]sshConn
+	swept time.Time
+}
+
+type sshConn struct {
+	at      time.Time
+	pending bool // an "Invalid user" line was counted; the first "Failed ..." line of that connection is the same attempt
+}
+
+func (d *sshDedup) keep(conn string, kind sshKind, now time.Time) bool {
+	if d.seen == nil || len(d.seen) > 5000 { // shortcut: dropping the table at 5000 connections may double count a few lines, fine under attack volume
+		d.seen = map[string]sshConn{}
+	}
+	if now.Sub(d.swept) > time.Minute { // forget connections older than 10 minutes
+		for k, c := range d.seen {
+			if now.Sub(c.at) > 10*time.Minute {
+				delete(d.seen, k)
+			}
+		}
+		d.swept = now
+	}
+	c, known := d.seen[conn]
+	d.seen[conn] = sshConn{at: now}
+	switch kind {
+	case sshInvalid:
+		d.seen[conn] = sshConn{at: now, pending: true}
+		return !known
+	case sshAttempt:
+		return !c.pending
+	case sshGaveUp:
+		return !known
+	}
+	return true
 }
 
 func ipOnly(s string) string {

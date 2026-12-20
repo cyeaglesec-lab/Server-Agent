@@ -30,23 +30,24 @@ Rates below are for a normal server; the agent caps what it sends (see "Limits")
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `host.ssh_auth` | `outcome` accepted\|failed, `method` password\|publickey\|keyboard-interactive\|hostbased\|gssapi\|none\|other, `user`, `userExists`, `ip` | One sshd login result. `user` is the real name **only if sshd says the account exists**; otherwise the literal `invalid` (attackers type passwords into the user field). `ip` is the source address when sshd logged one. |
+| `host.ssh_auth` | `outcome` accepted\|failed, `method` password\|publickey\|keyboard-interactive\|hostbased\|gssapi\|none\|other, `user`, `userExists`, `ip` | One sshd login result. `user` is the real name **only if sshd says the account exists**; otherwise the literal `invalid` (attackers type passwords into the user field). `ip` is the source address when sshd logged one. `failed` with method `none` = the connection named an account (`Invalid user …`) or gave up before logging in (`Connection closed … [preauth]`, `maximum authentication attempts exceeded`): the only trace a key-only server leaves. Counted **once per connection**; each real `Failed password/publickey …` guess is still one failure. Probes that never named a user are not reported. |
 | `host.sudo` | `outcome` success\|failure, `user`, `targetUser`, `command` | One sudo use. `command` is the **program name only** (basename), never arguments. |
 | `host.account_change` | `file` passwd\|group\|shadow, `change` added\|removed\|modified | The account database changed. **No names**: the agent only watches file size and mtime, it never opens these files. `added` = file grew, `removed` = file shrank, `modified` = same size, new mtime (e.g. a password change in `shadow`). |
 | `host.port_listen` | `port`, `proto` tcp\|tcp6, `addr`, `scope` all\|loopback\|private\|public, `process`, `initial` | A TCP listener. `process` is the program name when the agent may read `/proc/<pid>/comm`. `initial:true` = it was already listening when the agent started (a baseline, capped at 200); `false` = **new since start**. |
 | `host.persistence_change` | `kind` cron\|systemd_service\|systemd_timer, `change` added\|modified\|removed, `name` | A cron file or systemd unit appeared, changed or disappeared. Only the file **name**; contents are never read. |
 | `host.container_start` | `name`, `image`, `privileged`, `hostNetwork`, `hostPid`, `mountsDockerSock`, `publicPorts[]`, `initial` | A Docker container is running. Needs the agent to reach the Docker socket (off by default; see Privacy). Env vars and command lines are never read. |
 | `host.doctor_result` | `score`, `ranAsRoot`, `skipped`, `counts{critical,high,medium,low}`, `findings[{id,severity}]` | Result of `darkeagle doctor` run by the agent (at start, then every 6 h). **Finding ids and severities only**, no evidence. |
+| `host.heartbeat` | none | Proof of life: sent right after start, then every 15 min, regardless of what else happens. |
 | `sdk.test` | none | Install / `test-event` check. |
 
 ## What the Backend session has to add
 
-1. **Whitelist** the seven `host.*` types, the `go` language, the `host` object. Reuse `host-event-schema.json` as the validator (it is the same envelope plus these types).
+1. **Whitelist** the `host.*` types (seven, plus `host.heartbeat`), the `go` language, the `host` object. Reuse `host-event-schema.json` as the validator (it is the same envelope plus these types).
 2. **Parse and store** each type in its own typed columns (or one JSONB table keyed by type). Suggested indexes: `(service, ts)`, `(type, ts)`, and `ip` for `host.ssh_auth`.
 3. **Retention.** Suggest 30 days for `host.ssh_auth` (volume: an internet-facing sshd sees thousands of failures a day), 90 days for the rest, `host.doctor_result` forever (it is the trend line).
 4. **Dedupe** on `(organization, id)` exactly as for the SDK. The agent re-sends the same ids and counts abandoned batches in `dropped`.
 5. **Classify as personal data.** `ip` (source addresses) and `user` (real account names, only existing accounts) are personal data; apply the same retention and export rules as `userHash`/`ip` from the SDK.
-6. **Silence detection.** The agent sends nothing when nothing happens, so a dead agent and a quiet server look the same. The agent does not send a heartbeat (a heartbeat is an event the Backend must store every N minutes per host). The cheap fix is for the Backend to mark a host "silent" when it has seen **no batch at all** for more than 8 h: the doctor re-run (6 h) is the natural keep-alive. See open question 1.
+6. **Silence detection.** The agent sends `host.heartbeat` right after start and every 15 min. A host that has sent one in the last 24 h and then goes 45 min without one is "silent" (`host_silent`); hosts whose agent never sent a heartbeat (older agents) are never flagged.
 7. **Threat rules** (first set; thresholds are suggestions to tune on real data):
 
 | Rule | Input | Suggested condition | Severity |
@@ -94,7 +95,7 @@ Consequences to know: `PrivateTmp` means the agent does not see other processes'
 
 ## Open questions for the Backend session
 
-1. **Heartbeat or "last seen"?** Should the Backend derive "host went silent" from any batch received, or does it want an explicit `host.heartbeat` (cheap, every 15 min)? Adding one is a schema and agent change of a few lines.
+1. ~~Heartbeat or "last seen"?~~ Decided: explicit `host.heartbeat` every 15 min (agent v0.1.1).
 2. **`host` object and `language:"go"`.** Will the ingest accept them, or answer `422`? If the server would rather keep one envelope, `host` can move into `service` (host name) and `sdk.runtime` (os) with no loss.
 3. **Names in `account_change`.** The agent sends no account names because it does not read the files. Is "an account was added" enough for the alert, or should the (opt-in) agent send the new user name? That needs the agent to read `/etc/passwd` content, a privacy change to decide deliberately.
 4. **`service` = host name.** One service per machine, or should several hosts of one service share a `service` and be told apart by `host.name`? The installer supports `--service`.

@@ -77,6 +77,10 @@ func Run(ctx context.Context, cfg Config, version string, logf func(string, ...a
 	}
 
 	start("sender", func() { sender.Run(ctx) })
+	// proof of life for "a server stopped reporting"; always on, carries no data
+	start("heartbeat", func() {
+		every(ctx, h.cfg.step(15*time.Minute), func(bool) { h.emit(newEvent("host.heartbeat", time.Now(), Event{})) })
+	})
 	if ssh, sudo := on("ssh"), on("sudo"); ssh || sudo {
 		src := h.logs(ctx, ssh, sudo)
 		st.LogSource = src

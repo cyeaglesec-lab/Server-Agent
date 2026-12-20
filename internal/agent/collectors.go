@@ -44,13 +44,18 @@ func every(ctx context.Context, d time.Duration, fn func(first bool)) {
 func (h *hostCtx) logs(ctx context.Context, ssh, sudo bool) string {
 	lines, src := openLogs(ctx, h.cfg, h.logf)
 	go func() {
+		var dd sshDedup
 		for l := range lines {
 			var e Event
 			var ok bool
 			var typ string
 			switch {
 			case ssh && (l.Prog == "sshd" || l.Prog == "sshd-session"):
-				e, ok = parseSSH(l.Msg)
+				var conn string
+				var kind sshKind
+				if e, conn, kind, ok = parseSSH(l.Msg); ok {
+					ok = dd.keep(conn, kind, time.Now())
+				}
 				typ = "host.ssh_auth"
 			case sudo && l.Prog == "sudo":
 				e, ok = parseSudo(l.Msg)

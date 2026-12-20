@@ -101,6 +101,8 @@ func TestEndToEnd(t *testing.T) {
 	appendTo(t, authLog, strings.Join([]string{
 		"Dec 20 10:01:00 web sshd[2]: Failed password for invalid user Sup3rSecret from 198.51.100.7 port 4000 ssh2",
 		"Dec 20 10:01:01 web sshd[2]: Failed password for root from 198.51.100.7 port 4001 ssh2",
+		"Dec 20 10:01:01 web sshd[3]: Invalid user ghost from 198.51.100.9 port 4100", // key-only server: two lines, one attempt
+		"Dec 20 10:01:01 web sshd[3]: Connection closed by invalid user ghost 198.51.100.9 port 4100 [preauth]",
 		"Dec 20 10:01:02 web sshd[2]: Accepted publickey for deploy from 198.51.100.7 port 4002 ssh2: ED25519 SHA256:xyz",
 		"Dec 20 10:02:00 web sudo:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow",
 		"Dec 20 10:03:00 web CRON[9]: nothing to see here",
@@ -117,7 +119,7 @@ func TestEndToEnd(t *testing.T) {
 	write(t, root+"/etc/systemd/system/miner.service", "[Service]\nExecStart=/tmp/m\n")
 
 	waitFor(t, "all live events", func() bool {
-		return len(srv.OfType("host.ssh_auth")) == 3 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
+		return len(srv.OfType("host.ssh_auth")) == 4 && len(srv.OfType("host.heartbeat")) >= 1 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
 			len(srv.OfType("host.persistence_change")) >= 2 && portSeen(srv, 6379)
 	})
 	cancel()
@@ -128,7 +130,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	// content checks
 	ssh := srv.OfType("host.ssh_auth")
-	if ssh[0]["user"] != "invalid" || ssh[0]["userExists"] != false || ssh[1]["user"] != "root" || ssh[2]["outcome"] != "accepted" {
+	if ssh[0]["user"] != "invalid" || ssh[0]["userExists"] != false || ssh[1]["user"] != "root" || ssh[2]["method"] != "none" || ssh[2]["user"] != "invalid" || ssh[3]["outcome"] != "accepted" {
 		t.Errorf("ssh events: %v", ssh)
 	}
 	if s := srv.OfType("host.sudo")[0]; s["command"] != "cat" || s["user"] != "deploy" {

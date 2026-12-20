@@ -18,12 +18,19 @@ func TestParseSSH(t *testing.T) {
 		{"Failed keyboard-interactive/pam for invalid user admin from 198.51.100.7 port 1", Event{"outcome": "failed", "method": "keyboard-interactive", "user": "invalid", "userExists": false, "ip": "198.51.100.7"}},
 		{"Failed gssapi-with-mic for bob from 10.0.0.1 port 9 ssh2", Event{"outcome": "failed", "method": "gssapi", "user": "bob", "userExists": true, "ip": "10.0.0.1"}},
 		{"Accepted weirdmethod for bob from 10.0.0.1 port 9 ssh2", Event{"outcome": "accepted", "method": "other", "user": "bob", "userExists": true, "ip": "10.0.0.1"}},
-		{"Invalid user admin from 198.51.100.7 port 4444", nil},
+		{"Invalid user admin from 198.51.100.7 port 4444", Event{"outcome": "failed", "method": "none", "user": "invalid", "userExists": false, "ip": "198.51.100.7"}},
+		{"Connection closed by invalid user admin 198.51.100.7 port 4444 [preauth]", Event{"outcome": "failed", "method": "none", "user": "invalid", "userExists": false, "ip": "198.51.100.7"}},
+		{"Disconnected from authenticating user bob 198.51.100.7 port 4444 [preauth]", Event{"outcome": "failed", "method": "none", "user": "bob", "userExists": true, "ip": "198.51.100.7"}},
+		{"Disconnecting invalid user x 198.51.100.7 port 4444: Too many authentication failures [preauth]", Event{"outcome": "failed", "method": "none", "user": "invalid", "userExists": false, "ip": "198.51.100.7"}},
+		{"error: maximum authentication attempts exceeded for invalid user x from 198.51.100.7 port 4444 ssh2 [preauth]", Event{"outcome": "failed", "method": "none", "user": "invalid", "userExists": false, "ip": "198.51.100.7"}},
+		{"Failed publickey for bob from 198.51.100.7 port 4444 ssh2: ED25519 SHA256:abc", Event{"outcome": "failed", "method": "publickey", "user": "bob", "userExists": true, "ip": "198.51.100.7"}},
+		{"Disconnected from user bob 10.0.0.1 port 22", nil},                    // normal end of a login, not a failure
+		{"Connection closed by invalid user admin 198.51.100.7 port 4444", nil}, // no [preauth]
 		{"Connection closed by 10.0.0.1 port 22", nil},
 		{"pam_unix(sshd:session): session opened for user bob", nil},
 	}
 	for _, c := range cases {
-		got, ok := parseSSH(c.line)
+		got, _, _, ok := parseSSH(c.line)
 		if (c.want != nil) != ok || (ok && !reflect.DeepEqual(got, c.want)) {
 			t.Errorf("%q: got %v %v, want %v", c.line, got, ok, c.want)
 		}
@@ -31,7 +38,7 @@ func TestParseSSH(t *testing.T) {
 }
 
 func TestInvalidUserNameNeverLeaves(t *testing.T) {
-	e, _ := parseSSH("Failed password for invalid user Sup3rS3cret!pw from 1.2.3.4 port 1 ssh2")
+	e, _, _, _ := parseSSH("Failed password for invalid user Sup3rS3cret!pw from 1.2.3.4 port 1 ssh2")
 	for _, v := range e {
 		if s, ok := v.(string); ok && s == "Sup3rS3cret!pw" {
 			t.Fatal("invalid user name leaked")
@@ -116,5 +123,31 @@ func TestConfigFromEnv(t *testing.T) {
 		if c.name == "collectors off" && (cfg.Collectors["docker"] || cfg.Collectors["doctor"] || !cfg.Collectors["ssh"]) {
 			t.Errorf("collector switches wrong: %v", cfg.Collectors)
 		}
+	}
+}
+
+// A key-only server logs several lines per attempt; each connection must count once.
+func TestSSHDedup(t *testing.T) {
+	count := func(lines ...string) (n int) {
+		var d sshDedup
+		now := time.Now()
+		for _, l := range lines {
+			if _, conn, kind, ok := parseSSH(l); ok && d.keep(conn, kind, now) {
+				n++
+			}
+		}
+		return
+	}
+	if n := count("Invalid user x from 1.1.1.1 port 5", "Connection closed by invalid user x 1.1.1.1 port 5 [preauth]"); n != 1 {
+		t.Errorf("key-only invalid user: %d events, want 1", n)
+	}
+	if n := count("Invalid user x from 1.1.1.1 port 5", "Failed password for invalid user x from 1.1.1.1 port 5 ssh2", "Failed password for invalid user x from 1.1.1.1 port 5 ssh2", "Connection closed by invalid user x 1.1.1.1 port 5 [preauth]"); n != 2 {
+		t.Errorf("two password guesses: %d events, want 2", n)
+	}
+	if n := count("Failed publickey for bob from 1.1.1.1 port 7 ssh2: ED25519 SHA256:a", "maximum authentication attempts exceeded for bob from 1.1.1.1 port 7 ssh2 [preauth]", "Disconnected from authenticating user bob 1.1.1.1 port 7 [preauth]"); n != 1 {
+		t.Errorf("valid user, key rejected: %d events, want 1", n)
+	}
+	if n := count("Connection closed by invalid user x 1.1.1.1 port 5 [preauth]", "Connection closed by invalid user x 1.1.1.1 port 6 [preauth]"); n != 2 {
+		t.Errorf("two connections: %d events, want 2", n)
 	}
 }
