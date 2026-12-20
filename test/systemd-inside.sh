@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside the systemd container (see systemd-container.sh). Prints PASS/FAIL lines and measurements.
-KEY=de_TESTKEY0123456789012345678901234567890123
+KEY=de_TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT   # fake: de_ + 43 characters
 fail=0
 ok()  { echo "PASS  $*"; }
 bad() { echo "FAIL  $*"; fail=1; }
@@ -75,7 +75,7 @@ t1=$(awk '{print $14+$15}' /proc/$PID/stat); sleep 60; t2=$(awk '{print $14+$15}
 echo "RSS now:  $(awk '/VmRSS/{print $2" "$3}' /proc/$PID/status)"
 echo "RSS peak: $(awk '/VmHWM/{print $2" "$3}' /proc/$PID/status)   (includes the doctor re-run at start)"
 echo "CPU idle: $(awk -v a=$t1 -v b=$t2 -v hz=$HZ 'BEGIN{printf "%.3f%% over 60 s (%d ticks)", (b-a)/hz/60*100, b-a}')"
-echo "cgroup memory.peak: $(cat /sys/fs/cgroup/system.slice/darkeagle-agent.service/memory.peak 2>/dev/null || echo n/a) bytes"
+echo "cgroup MemoryCurrent: $(systemctl show -p MemoryCurrent --value darkeagle-agent) bytes (limit MemoryMax=64M)"
 echo "threads: $(awk '/Threads/{print $2}' /proc/$PID/status)"
 
 echo "== uninstall =="

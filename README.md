@@ -131,13 +131,15 @@ After editing: `sudo systemctl restart darkeagle-agent`.
 - **Never blocks the host.** Events go into a bounded in-memory queue; if the API is slow or down the agent
   retries a batch five times with backoff, then gives it up; when the queue is full new events are dropped. Either way it tells the API how many were lost (`dropped`),
   the same protocol as the Node SDK. A rejected key (401) stops sending for good and `agent status` says so.
-- **Small.** About 7 MB RSS idle, well under 1% CPU; `MemoryMax=64M` in the unit as a hard ceiling.
-  Measured numbers are in the stage 2 report.
+- **Small.** Measured on Debian 12 under systemd: about 11 MB resident (peak 11 MB, including a doctor run), 0.1% CPU idle;
+  `MemoryMax=64M` in the unit is the hard ceiling.
 - **Hardened unit.** `NoNewPrivileges`, empty `CapabilityBoundingSet`, `ProtectSystem=strict`,
   `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, kernel protections, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`.
 
 ### Things to know
 
+- Scanners that only probe (connect, offer a key, disconnect) leave `Invalid user ...` / `Connection closed` lines but
+  no `Failed password`. Those are not reported as failures yet; only real failed and accepted logins are.
 - The agent runs as a normal user, so its doctor re-run skips the checks that need root and reports
   `ranAsRoot: false`. Run `sudo darkeagle doctor` yourself for the full picture.
 - `PrivateTmp` means it does not see other programs' `/tmp`; the persistence collector therefore covers

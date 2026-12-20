@@ -17,7 +17,8 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
 CMD ["/sbin/init"]
 DOCKERFILE
 docker rm -f $NAME >/dev/null 2>&1 || true
-cleanup() { docker rm -f $NAME >/dev/null 2>&1 || true; docker rmi -f $IMG >/dev/null 2>&1 || true; }
+# KEEP_IMAGE=1 keeps the (slow to build) image for a re-run; remove it with: docker rmi darkeagle-doctor-systemd-img
+cleanup() { docker rm -f $NAME >/dev/null 2>&1 || true; [ "${KEEP_IMAGE:-0}" = 1 ] || docker rmi -f $IMG >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker run -d --name $NAME --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
   --tmpfs /run --tmpfs /run/lock --tmpfs /tmp -v "$PWD":/src:ro $IMG >/dev/null

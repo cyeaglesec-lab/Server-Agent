@@ -12,7 +12,7 @@ import (
 var (
 	reSSHAccepted = regexp.MustCompile(`^Accepted (\S+) for (\S+) from (\S+) port \d+`)
 	reSSHFailed   = regexp.MustCompile(`^Failed (\S+) for (invalid user )?(\S+) from (\S+) port \d+`)
-	reSudoOK      = regexp.MustCompile(`^\s*(\S+) : (?:[^;]*; )*TTY=[^;]*; PWD=[^;]*; USER=(\S+) ; COMMAND=(.*)$`)
+	reSudoOK      = regexp.MustCompile(`^\s*(\S+) : (?:[^;]*; )*PWD=[^;]*; USER=(\S+) ; COMMAND=(.*)$`) // TTY is absent when sudo runs from cron, su or a script
 	reSudoFail    = regexp.MustCompile(`^\s*(\S+) : (?:\d+ incorrect password attempts?|user NOT in sudoers|command not allowed)[^;]*(?:; TTY=[^;]*)?(?:; PWD=[^;]*)?(?:; USER=(\S+))?(?: ; COMMAND=(.*))?$`)
 	reAccount     = regexp.MustCompile(`[^A-Za-z0-9_.@$-]`)
 	reCmd         = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,64}$`)

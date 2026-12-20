@@ -46,6 +46,7 @@ func TestParseSudo(t *testing.T) {
 	}{
 		{"alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update", Event{"outcome": "success", "user": "alice", "targetUser": "root", "command": "apt"}},
 		{"   deploy : TTY=unknown ; PWD=/srv ; USER=postgres ; COMMAND=/bin/sh -c 'curl http://x/?token=SECRET'", Event{"outcome": "success", "user": "deploy", "targetUser": "postgres", "command": "sh"}},
+		{"alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id", Event{"outcome": "success", "user": "alice", "targetUser": "root", "command": "id"}},
 		{"bob : user NOT in sudoers ; TTY=pts/1 ; PWD=/home/bob ; USER=root ; COMMAND=/bin/ls", Event{"outcome": "failure", "user": "bob", "targetUser": "root", "command": "ls"}},
 		{"bob : 3 incorrect password attempts ; TTY=pts/1 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/vi /etc/shadow", Event{"outcome": "failure", "user": "bob", "targetUser": "root", "command": "vi"}},
 		{"pam_unix(sudo:session): session opened for user root(uid=0) by alice(uid=1000)", nil},
