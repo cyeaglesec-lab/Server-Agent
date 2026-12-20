@@ -34,6 +34,9 @@ func Run(ctx context.Context, cfg Config, version string, logf func(string, ...a
 
 	env := doctor.NewEnv()
 	env.Root = cfg.Root
+	if cfg.RunCmd != nil {
+		env.Run = cfg.RunCmd
+	}
 	host, _ := os.Hostname()
 	pretty, _, _ := env.OSRelease()
 	service := cfg.Service

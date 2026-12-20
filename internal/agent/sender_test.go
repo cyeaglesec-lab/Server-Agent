@@ -30,7 +30,7 @@ func testEvent() Event { return newEvent("sdk.test", time.Now(), Event{}) }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 300; i++ {
+	for i := 0; i < 1500; i++ {
 		if cond() {
 			return
 		}

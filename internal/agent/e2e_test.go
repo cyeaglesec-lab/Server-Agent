@@ -77,6 +77,7 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.RunCmd = func(string, ...string) (string, error) { return "", os.ErrNotExist } // hermetic: no real apt/systemctl/sshd
 	cfg.Root, cfg.Poll, cfg.SendEvery, cfg.DockerSock = root, 40*time.Millisecond, 40*time.Millisecond, "/d.sock"
 
 	t.Cleanup(func() {

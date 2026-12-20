@@ -25,10 +25,11 @@ type Config struct {
 	DoctorEvery                    time.Duration
 	AuthLog                        string // read this log file instead of journald / auth.log (tests, odd setups)
 	DockerSock                     string
-	Root                           string        // filesystem prefix, for tests
-	Poll                           time.Duration // base polling step, for tests
-	StatusFile                     string        // where the daemon writes its small status JSON
-	SendEvery                      time.Duration // batch interval, default 5s (tests shorten it)
+	Root                           string                                            // filesystem prefix, for tests
+	Poll                           time.Duration                                     // base polling step, for tests
+	StatusFile                     string                                            // where the daemon writes its small status JSON
+	SendEvery                      time.Duration                                     // batch interval, default 5s (tests shorten it)
+	RunCmd                         func(name string, args ...string) (string, error) // tests: replaces the doctor's command runner
 }
 
 // ConfigFromEnv builds the config from DARKEAGLE_* variables. The daemon only ever reads the
