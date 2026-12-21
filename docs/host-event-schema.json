@@ -47,6 +47,7 @@
           { "$ref": "#/definitions/doctorResult" },
           { "$ref": "#/definitions/fileChanged" },
           { "$ref": "#/definitions/hostHeartbeat" },
+          { "$ref": "#/definitions/hostMetrics" },
           { "$ref": "#/definitions/sdkTest" }
         ]
       }
@@ -217,6 +218,41 @@
         "sshdJail": {
           "type": "boolean",
           "description": "Only when fail2ban is active and `fail2ban-client status` was readable without root: whether an sshd jail exists. Left out when the agent could not read it (the usual case: the socket is root-only)."
+        }
+      }
+    },
+    "hostMetrics": {
+      "type": "object",
+      "required": ["id", "type", "ts"],
+      "additionalProperties": false,
+      "description": "How loaded the machine is, once a minute. Numbers only. Rates (cpuPercent, net*) need two readings, so the first event after a start leaves them out.",
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": { "const": "host.metrics" },
+        "ts": { "$ref": "#/definitions/ts" },
+        "cpuPercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "Busy share of all cores since the previous reading (/proc/stat)." },
+        "cores": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "load1": { "type": "number", "minimum": 0, "description": "1-minute load average." },
+        "memUsedPercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "100 * (MemTotal - MemAvailable) / MemTotal." },
+        "memTotalMb": { "type": "integer", "minimum": 1 },
+        "swapUsedPercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "Left out when the machine has no swap." },
+        "uptimeSeconds": { "type": "integer", "minimum": 0 },
+        "netRxBytesPerSec": { "type": "integer", "minimum": 0, "description": "Received bytes per second since the previous reading, over real network interfaces (not lo, docker, veth, bridges)." },
+        "netTxBytesPerSec": { "type": "integer", "minimum": 0 },
+        "disks": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Real filesystems only (ext4, xfs, btrfs, zfs...), one per device. Never tmpfs, overlay or container storage.",
+          "items": {
+            "type": "object",
+            "required": ["mount", "usedPercent"],
+            "additionalProperties": false,
+            "properties": {
+              "mount": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^/[\\x21-\\x7e]*$" },
+              "usedPercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "Used / (used + available to normal programs), the same figure as df." },
+              "totalGb": { "type": "number", "minimum": 0 }
+            }
+          }
         }
       }
     },

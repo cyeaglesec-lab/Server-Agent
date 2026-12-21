@@ -15,7 +15,7 @@ const (
 	EnvFile    = "/etc/darkeagle/agent.env"
 )
 
-var AllCollectors = []string{"ssh", "sudo", "accounts", "ports", "persistence", "files", "docker", "doctor"}
+var AllCollectors = []string{"ssh", "sudo", "accounts", "ports", "persistence", "files", "docker", "doctor", "metrics"}
 
 var keyShape = regexp.MustCompile(`^de_[A-Za-z0-9_-]{43}$`)
 

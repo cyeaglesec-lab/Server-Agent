@@ -48,6 +48,8 @@ func TestEndToEnd(t *testing.T) {
 	write(t, root+"/etc/group", "root:x:0:\n")
 	write(t, root+"/etc/shadow", "root:!:1:::::\n")
 	write(t, root+"/proc/net/tcp", tcpHead+tcpRow("0016", "111"))
+	write(t, root+"/proc/stat", "cpu  10 0 10 80 0 0 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0 0 0\n")
+	write(t, root+"/proc/meminfo", "MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n")
 	write(t, root+"/proc/1/comm", "sshd\n")
 	os.MkdirAll(root+"/proc/1/fd", 0o755)
 	os.Symlink("socket:[111]", root+"/proc/1/fd/3")
@@ -122,7 +124,7 @@ func TestEndToEnd(t *testing.T) {
 	write(t, root+"/etc/systemd/system/miner.service", "[Service]\nExecStart=/tmp/m\n")
 
 	waitFor(t, "all live events", func() bool {
-		return len(srv.OfType("host.ssh_auth")) == 4 && len(srv.OfType("host.heartbeat")) >= 1 && len(srv.OfType("host.file_changed")) == 1 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
+		return len(srv.OfType("host.ssh_auth")) == 4 && len(srv.OfType("host.heartbeat")) >= 1 && len(srv.OfType("host.metrics")) >= 1 && len(srv.OfType("host.file_changed")) == 1 && len(srv.OfType("host.sudo")) == 1 && len(srv.OfType("host.account_change")) >= 2 &&
 			len(srv.OfType("host.persistence_change")) >= 2 && portSeen(srv, 6379)
 	})
 	cancel()

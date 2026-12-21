@@ -105,6 +105,9 @@ func Run(ctx context.Context, cfg Config, version string, logf func(string, ...a
 	if on("files") {
 		start("files", func() { h.files(ctx) })
 	}
+	if on("metrics") {
+		start("metrics", func() { h.metrics(ctx) })
+	}
 	if on("docker") {
 		start("docker", func() { h.docker(ctx) })
 	}

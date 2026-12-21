@@ -125,6 +125,7 @@ one test event and says plainly whether it is **connected**, or why not (key rej
 | `files` | `host.file_changed` | SHA-256 baseline of `sshd_config(.d)`, `sudoers(.d)`, `authorized_keys`, `ld.so.preload`, `pam.d`, `/etc/crontab`; see below |
 | `docker` | `host.container_start` | the Docker socket; **off by default**, see below |
 | `doctor` | `host.doctor_result` | `darkeagle doctor` every 6 h: finding ids and severities only |
+| `metrics` | `host.metrics` | once a minute: CPU %, memory %, swap %, load, uptime, network bytes per second and how full each real disk is (`/proc/stat`, `meminfo`, `loadavg`, `/proc/net/dev`, `statfs`). Numbers and mount points only; turn it off with `DARKEAGLE_COLLECTORS=all,-metrics` |
 | (always on) | `host.heartbeat` | at start, then every 15 min; lets the portal say "a server stopped reporting". Also carries `fail2ban`: `active` / `installed` / `missing`, and `sshdJail` when readable (see below) |
 
 Each event has a fixed small set of fields ([`docs/host-event-schema.json`](docs/host-event-schema.json),
@@ -165,7 +166,7 @@ never installs, configures or restarts fail2ban and has no sudo rights.
 | `DARKEAGLE_API_URL` | `https://api.dark.cyeagle.io` | plain `http://` only for loopback (tests) |
 | `DARKEAGLE_SERVICE` | the host name | how this machine is named in the portal |
 | `DARKEAGLE_ENVIRONMENT` | `production` | |
-| `DARKEAGLE_COLLECTORS` | `all,-docker` | e.g. `ssh,sudo,ports`, or `all,-persistence` |
+| `DARKEAGLE_COLLECTORS` | `all,-docker` | e.g. `ssh,sudo,ports`, or `all,-persistence`; `-metrics` stops the minute readings |
 | `DARKEAGLE_DOCTOR_INTERVAL` | `6h` | at least `1m`, or `0` to turn the re-run off |
 | `DARKEAGLE_AUTH_LOG` | auto | force a log file instead of journald |
 | `DARKEAGLE_STATE_DIR` | `/var/lib/darkeagle-agent` (systemd's `StateDirectory`) | where the file-integrity baseline is kept; without one it lives in memory only |
